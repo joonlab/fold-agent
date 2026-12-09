@@ -73,11 +73,7 @@ enum AppCatalog {
         ("Tailscale", "io.tailscale.ipn.ios"), ("테일스케일", "io.tailscale.ipn.ios"),
         ("Raycast", "com.raycast.ios.release"), ("레이캐스트", "com.raycast.ios.release"),
         ("교보eBook", "kr.co.kyobobook.iPadB2C"), ("교보 이북", "kr.co.kyobobook.iPadB2C"),
-        ("Claude 기록", "kr.joonlab.cchistory"), ("클로드 기록", "kr.joonlab.cchistory"),
-        ("cmux 관제실", "kr.joonlab.cmuxremote"), ("관제실", "kr.joonlab.cmuxremote"),
-        ("Gapfill", "kr.joonlab.gapfill"), ("TOPIK 데일리", "kr.joonlab.topikdaily"),
-        ("앉을까", "kr.joonlab.anjeulkka"), ("녹음 아카이브", "kr.joonlab.airsrec"), ("맥 녹음", "kr.joonlab.homerec"),
-        ("사이버덱", "kr.joonlab.foldlab"),
+        // 직접 설치한 앱은 여기 넣지 않는다 — 기기의 apps.json(실제 설치 앱 목록)이 있으면 그쪽을 쓴다
     ]
 
     /// 앱 목록 — apps.json 이 있으면 그것(실제 설치 앱), 없으면 내장 표의 첫 이름들
