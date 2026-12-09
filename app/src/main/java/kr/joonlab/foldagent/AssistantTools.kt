@@ -132,7 +132,6 @@ object AssistantTools {
         return "지금: ${n.year}-%02d-%02d(${KDAYS[n.dayOfWeek]}) %02d:%02d (한국 시간)".format(n.monthValue, n.dayOfMonth, n.hour, n.minute)
     }
 
-    /** Android org.json 의 optString 은 null 값에 "null" 을 돌려준다 → 빈 글로 읽는다 */
     /** mail_send 첨부 — md·txt·csv, 3개·합계 300KB(서버와 같은 규칙). 틀리면 IllegalArgumentException(모델에게 고쳐 부르라고) */
     private fun attachmentsOf(args: JSONObject): JSONArray {
         val raw = args.optJSONArray("attachments") ?: return JSONArray()
@@ -152,6 +151,7 @@ object AssistantTools {
         return out
     }
 
+    /** Android org.json 의 optString 은 null 값에 "null" 을 돌려준다 → 빈 글로 읽는다 */
     private fun str(o: JSONObject?, vararg keys: String): String {
         if (o == null) return ""
         for (k in keys) {
