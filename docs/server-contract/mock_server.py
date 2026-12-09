@@ -370,13 +370,16 @@ class Handler(BaseHTTPRequestHandler):
             UPLOADS[fid] = {"name": safe, "mime": self.headers.get("Content-Type", "application/octet-stream"), "size": len(data)}
             return self._send(*ok({"fileId": fid, **UPLOADS[fid]}))
         if p == "/exec":
-            if n > 64 * 1024:
-                return self._send(*fail(400, "bad_args", "본문 64KB 초과"))
+            # 본문 64KB. 첨부(합계 300KB)를 실은 mail_send 만 400KB 까지 받는다(계약 §2 요청 한도)
+            if n > 400 * 1024:
+                return self._send(*fail(400, "bad_args", "본문 400KB 초과"))
             try:
                 body = json.loads(self.rfile.read(n) or b"{}")
             except ValueError:
                 return self._send(*fail(400, "bad_args", "JSON 이 아니다"))
             op = body.get("op", "")
+            if n > 64 * 1024 and op != "mail_send":
+                return self._send(*fail(400, "bad_args", "본문 64KB 초과"))
             if op not in ALL_OPS:
                 return self._send(*fail(400, "bad_op", f"허용 목록에 없는 op: {op}"))
             status, obj = run_op(op, body.get("args") or {}, body.get("confirmId"), body.get("confirmToken"))
