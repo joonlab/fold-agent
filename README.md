@@ -156,6 +156,56 @@ cp config.example.properties local.properties     # sdk.dir 과 필요한 줄만
 
 기본 모델 이름은 제가 쓴 OpenAI 호환 프록시 기준입니다. 쓰는 엔드포인트에 맞게 바꾸세요.
 
+## 보안 모델
+
+이 앱은 접근성 권한으로 다른 앱의 화면을 읽고 대신 누릅니다. 권한이 큰 만큼 무엇을 어디서 막는지 적어 둡니다.
+
+### 접근성 서비스가 하는 일
+
+`app/src/main/res/xml/agent_service.xml` 에 선언한 범위입니다.
+
+| 권한·플래그 | 쓰는 곳 |
+|---|---|
+| `canRetrieveWindowContent`, `flagRetrieveInteractiveWindows`, `flagIncludeNotImportantViews` | 지금 화면의 접근성 트리를 읽어 모델에 넘긴다 |
+| `canPerformGestures` | 탭·스와이프·좌표 탭 |
+| `canTakeScreenshot` | 트리가 빈약한 화면에서 `look`(스크린샷 비전) |
+| `flagInputMethodEditor` | 입력칸에 글 넣기 |
+
+- 서비스는 사용자가 요청을 보냈을 때만 화면을 읽고 조작합니다. 요청이 없을 때는 마지막 접근성 이벤트 시각만 기록하고 화면 내용을 모으지 않습니다. 실행 중 사람이 직접 조작하는 동안에는 그 조작(누른 항목 등)을 모아 에이전트에게 알려 줍니다.
+- 읽은 화면은 요청한 LLM 엔드포인트로 갑니다. 금융·인증 화면이 들어간 요청은 그 화면 내용이 LLM 에 보내진다는 뜻입니다.
+- 알림 읽기(`NotifyListener`)는 본문을 메모리에만 최대 200건 두고 디스크·로그에 쓰지 않습니다.
+- 두 서비스 모두 시스템만 붙을 수 있는 `BIND_ACCESSIBILITY_SERVICE`·`BIND_NOTIFICATION_LISTENER_SERVICE` 권한으로 묶여 있어 다른 앱이 직접 부를 수 없습니다.
+
+### 실행 전 확인 창
+
+되돌리기 어려운 동작은 사용자가 확인 창에서 승인해야 실행됩니다. 40초 안에 답이 없으면 거부로 칩니다.
+
+- **화면 조작**: 모델이 `irreversible` 로 표시한 동작과, 누를 버튼 이름이 보내기·결제·삭제 같은 실행 버튼으로 판정된 동작(`Agent.isRiskyAction`)에 확인 창을 띄웁니다. 둘 중 하나라도 걸리면 띄웁니다.
+- **홈 서버 비서 도구**: 쓰기 도구(`AssistantTools.GATED`: 메모 추가, 일정 만들기·고치기·지우기, 메일 보내기·답장)는 모델 인자와 상관없이 늘 확인 창을 거칩니다. 승인하면 `confirmId`(UUID)를 붙여 보내고, 서버는 같은 `confirmId` 를 두 번 실행하지 않습니다. 폰은 쓰기 요청을 재시도하지 않습니다.
+- **스킬·명령 실행·MCP 도구**: 승인 여부는 서버 정책이 정합니다. 확인이 필요하면 서버가 정규화한 요청의 해시 `confirmToken` 을 함께 줍니다. 폰은 서버가 준 원문을 그대로 확인 창에 보이고, 승인하면 같은 요청에 `confirmId` 와 `confirmToken` 을 붙여 다시 보냅니다. 서버는 해시를 다시 계산해 다르면 거부합니다. 그래서 확인 창에 보인 요청만 실행됩니다. 자세한 규칙은 [`docs/server-contract/CONTRACT.md`](docs/server-contract/CONTRACT.md).
+
+### LLM 키와 홈 서버 토큰
+
+- 앱 설정 화면에서 넣고, 앱 전용 저장소(`SharedPreferences` 의 `agent.xml`, `MODE_PRIVATE`)에만 둡니다. 소스·빌드 설정에는 넣지 않습니다.
+- 로그·작업 기록·trace 에는 쓰지 않습니다. 디버그 로그에 남기는 것은 토큰 끝 4자뿐입니다.
+- 이 파일은 Android 백업과 기기 이전에서 뺍니다(`res/xml/data_extraction_rules.xml`, `res/xml/backup_rules.xml`). 새 폰으로 옮기면 키를 다시 넣어야 합니다.
+- 키는 암호화하지 않은 평문으로 저장됩니다. 루팅된 기기나 앱 데이터 추출이 가능한 기기에서는 읽힐 수 있습니다.
+- 홈 서버 주소는 `https://` 만 받습니다.
+
+### 외부에서 들어오는 인텐트
+
+`MainActivity`(런처)와 `QuickAskActivity`(런처·공유 시트)는 다른 앱이 열 수 있어야 하므로 exported 입니다. 그래서 다른 앱도 extra 를 실어 이 화면을 열 수 있습니다. 다음처럼 막습니다.
+
+- **디버그 전용 진입점**: adb 시험용 extra(`cmd` 로 요청 보내기, `cancel`, `assistantToken`·`assistantBase` 로 홈 서버 설정 바꾸기, `screen`·`posture` 등)는 `BuildConfig.DEBUG` 빌드에서만 받습니다. 릴리스 빌드에서는 `MainActivity.handle()` 첫머리에서 `MainActivity.DEBUG_EXTRAS` 목록의 extra 를 모두 지우고, 각 분기에서도 `BuildConfig.DEBUG` 를 다시 확인합니다. 빠른 입력의 `text`(입력칸 채우기)도 디버그 빌드에서만 받습니다. `dev.sh say`·`dev.sh ask`·`tools/bench.sh` 는 디버그 APK 에서만 동작합니다.
+- **앱이 만든 인텐트 확인**: 실행을 시작하는 「이어서 하기」 알림(`continueTask`), 원격 확인 창을 여는 알림(`askJob`), 답하기 창(`chooseReply`)은 앱이 인텐트를 만들 때 `IntentGuard.sign` 으로 설치마다 만든 32바이트 난수를 붙입니다. 받는 쪽은 `IntentGuard.verify` 로 확인하고, 없거나 다르면 실행하지 않습니다(방만 열거나 무시). 이 값은 앱 전용 저장소에만 있습니다.
+- **공유 시트**: 공유받은 글과 파일은 입력칸과 첨부 칩에만 들어갑니다. 사용자가 보내기를 눌러야 실행됩니다.
+- **화면 이동만 하는 extra**(`openRoom`, `showChat`)는 릴리스에서도 받습니다. 대화방을 여는 것 말고는 하는 일이 없습니다.
+- 최근 앱 목록에서 되살아난 옛 인텐트는 명령으로 치지 않습니다.
+
+`app/src/test/.../IntentSecurityTest.kt` 가 소스와 매니페스트를 읽어 이 규칙을 검사합니다. MainActivity 가 읽는 extra 가 시험용이나 릴리스용 목록에 없는 경우, `run(` 호출이 `BuildConfig.DEBUG` 나 `IntentGuard` 확인 없이 불리는 경우, 보호 대상 extra 를 표 없이 보내는 경우, 허용 목록 밖의 컴포넌트가 exported 인 경우, 키 파일이 백업 제외 목록에 없는 경우에 실패합니다.
+
+문제를 찾으면 공개 이슈 대신 저장소 소유자에게 비공개로 알려 주세요.
+
 ## 알려진 한계
 
 - **확인한 기기는 하나뿐입니다.** Galaxy Z Fold8 · One UI 9 에서만 돌려 봤습니다. 지식 베이스와 일부 도구(삼성 노트 쓰기, 커버 화면 판정, 설정 키)는 삼성 기기를 가정합니다.
@@ -164,7 +214,7 @@ cp config.example.properties local.properties     # sdk.dir 과 필요한 줄만
 - **홈 서버 기능은 이 저장소만으로는 안 됩니다.** 계약서와 목 서버만 있고 실제 서버는 공개하지 않았습니다. 목 서버는 http 라서 폰에 붙이려면 앞에 TLS 프록시가 필요합니다.
 - 런처 아이콘 누름이 사람 개입 기록에 클릭으로 잡히지 않습니다. 펼친 화면 가로 자세에서 패널 끌기는 시험하지 않았습니다.
 - 26MB 이상 파일 업로드는 413 이 아니라 연결 오류로 끝납니다. 위임 경로의 유료 호출에는 아직 예상 비용 표시가 없습니다.
-- 자동화된 테스트는 기기 없이 도는 골든 테스트 11개(확인 게이트 판정 등 순수 로직)뿐입니다. `tools/verify.sh` 로 돌립니다. 나머지 검증은 실기(adb 로 요청을 보내고 기록을 확인)로 했습니다.
+- 자동화된 테스트는 기기 없이 도는 골든 테스트 11개(확인 게이트 판정 등 순수 로직)와 보안 규칙 검사 8개(`IntentSecurityTest`)뿐입니다. `tools/verify.sh` 로 돌립니다. 나머지 검증은 실기(adb 로 요청을 보내고 기록을 확인)로 했습니다.
 - 공개본 빌드(`assembleDebug`)와 골든 테스트는 맥에서 확인했지만, 공개본 APK 를 폰에 올려 다시 돌려 보지는 않았습니다. 설정 주입 방식으로 바꾼 부분(`Prefs.kt`, `app/build.gradle.kts`)에서 문제가 나면 이슈로 알려 주세요.
 
 ## 만든 과정

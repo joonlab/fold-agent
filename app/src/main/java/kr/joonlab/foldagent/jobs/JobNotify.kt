@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
+import kr.joonlab.foldagent.IntentGuard
 import kr.joonlab.foldagent.MainActivity
 import kr.joonlab.foldagent.R
 
@@ -40,7 +41,8 @@ object JobNotify {
         if (!allowed(ctx)) { Log.i("FoldAgent", "jobs: 알림 권한 없음 — 이어서 하기 알림 생략"); return }
         runCatching {
             ensureChannel(ctx)
-            val open = Intent(ctx, MainActivity::class.java).putExtra(EXTRA_ROOM, sessionId).putExtra(EXTRA_CONTINUE, task)
+            // 표(IntentGuard)를 붙인다 — MainActivity 는 표가 없는 continueTask 를 실행하지 않는다(다른 앱이 보낸 인텐트)
+            val open = IntentGuard.sign(ctx, Intent(ctx, MainActivity::class.java).putExtra(EXTRA_ROOM, sessionId).putExtra(EXTRA_CONTINUE, task))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val id = ("cont:$sessionId").hashCode()
             val pi = PendingIntent.getActivity(ctx, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

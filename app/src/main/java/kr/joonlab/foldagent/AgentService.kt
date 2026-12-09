@@ -271,7 +271,7 @@ class AgentService : AccessibilityService() {
         val h = hitl ?: return
         if (!h.acked || h.resumed) return
         runCatching {
-            startActivity(Intent(this, QuickAskActivity::class.java)
+            startActivity(IntentGuard.sign(this, Intent(this, QuickAskActivity::class.java))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(QuickAskActivity.EXTRA_CHOOSE_REPLY, h.id)
                 .putExtra(QuickAskActivity.EXTRA_CHOOSE_QUESTION, "에이전트에게 알려 줄 말"))
@@ -465,7 +465,7 @@ class AgentService : AccessibilityService() {
         slot.replyUntil = SystemClock.uptimeMillis() + REPLY_WAIT_MS
         Log.i(TAG, "choose 직접 답하기 열기 ${slot.id}")
         val ok = runCatching {
-            startActivity(Intent(this, QuickAskActivity::class.java)
+            startActivity(IntentGuard.sign(this, Intent(this, QuickAskActivity::class.java))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(QuickAskActivity.EXTRA_CHOOSE_REPLY, slot.id)
                 .putExtra(QuickAskActivity.EXTRA_CHOOSE_QUESTION, slot.question))

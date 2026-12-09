@@ -25,7 +25,9 @@ import kr.joonlab.foldagent.ui.RoomActions
  * 측면 버튼(두 번 누르기 → 앱 열기)에 물려 두면 누르자마자 듣는다.
  * 인식된 문장을 AgentService 에 넘기고 뒤로 물러나 원래 화면을 에이전트에게 내준다.
  *
- * 테스트용(음성 없이): adb shell am start -n kr.joonlab.foldagent/.MainActivity --es cmd "알람 7시"
+ * 테스트용(음성 없이, 디버그 빌드만): adb shell am start -n kr.joonlab.foldagent/.MainActivity --es cmd "알람 7시"
+ * 이 화면은 런처 때문에 exported 다. 시험용 extra([DEBUG_EXTRAS])는 릴리스 빌드에서 handle() 첫머리에 지운다.
+ * 실행을 시작하거나 확인 창을 여는 알림 extra(continueTask·askJob)는 앱이 만든 인텐트([IntentGuard])에서만 받는다.
  * 화면 시험용: … --es screen "home|room:<id>|trash|settings" (디버그 빌드만)
  * 자세 시험용: … --es posture "cover|coverland|open|openrot|table|auto" (디버그 빌드만 — 접지 않고 자세별 배치 캡처, auto = 해제)
  * 홈 비서: … --es assistantToken <값> --es assistantBase <주소> --ez assistantHealth true (디버그 빌드만 — 결과는 logcat FoldAgent)
@@ -39,6 +41,15 @@ class MainActivity : ComponentActivity() {
         private const val REQ_NOTIF = 2
         /** 진행 패널을 탭 → 그 작업의 대화방(AgentService.openRoom). 값 = 세션 id */
         const val EXTRA_OPEN_ROOM = "openRoom"
+        /**
+         * 시험(adb)용 extra. 릴리스 빌드에서는 handle() 첫머리에서 모두 지운다 — 다른 앱이 이 화면을 열며 명령을 실어 보내도
+         * 실행되지 않게(cmd 는 에이전트에게 그대로 일을 시킨다). 새 시험 extra 를 만들면 여기에 넣는다(IntentSecurityTest 가 검사한다)
+         */
+        val DEBUG_EXTRAS = setOf(
+            "cmd", "session", "cancel", "assistantToken", "assistantBase", "assistantHealth",
+            "exportapps", "dumplabels", "pastetest", "confirmtest", "choosetest", "remoteasktest", "sec",
+            "posture", "screen",
+        )
         /** 앞에 떠 있는 채팅 화면 — 에이전트가 화면 조작 직전에 뒤로 물린다(AgentService.yieldApp) */
         @Volatile var current: MainActivity? = null
             private set
@@ -93,6 +104,8 @@ class MainActivity : ComponentActivity() {
         // removeExtra 는 메모리 사본만 지우므로, 옛 명령이 되살아나 재실행됐다(2026-09-26 실사고). 새로 받은 인텐트만 명령으로 친다.
         val fromHistory = i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         val replay = !fresh || fromHistory
+        // 릴리스 빌드: 시험용 extra 를 먼저 모두 지운다. 아래 분기마다 BuildConfig.DEBUG 를 다시 보지만, 빠뜨려도 여기서 막힌다
+        if (!BuildConfig.DEBUG) DEBUG_EXTRAS.forEach { if (i.hasExtra(it)) { Log.w(TAG, "릴리스 빌드: 시험용 extra 무시 $it"); i.removeExtra(it) } }
         // 시험용: 진행 중인 작업 취소(사용자가 정지를 누른 것과 같음) — 「멈춘 요청 이어 하기」 QA 용
         if (BuildConfig.DEBUG && !replay && i.getBooleanExtra("cancel", false)) { i.removeExtra("cancel"); AgentService.instance?.cancelTask(); moveTaskToBack(true); return }
         // 디버그 전용: 홈 비서 연결 설정·확인(계약 §3 W-C). 값은 로그에 찍지 않는다 — 토큰은 끝 4자만
@@ -128,7 +141,7 @@ class MainActivity : ComponentActivity() {
             // --es session <이름>: 시험마다 새 대화로(기본은 adb-test 하나에 계속 쌓인다)
             val meta = JSONObject().put("source", "adb")
             i.getStringExtra("session")?.let { meta.put("session", it); i.removeExtra("session") }
-            if (replay) Log.w(TAG, "재전달된 옛 명령 무시: $cmd") else run(cmd, meta)
+            if (replay || !BuildConfig.DEBUG) Log.w(TAG, "시험 명령 무시(재전달이거나 릴리스 빌드)") else run(cmd, meta)
             return
         }
         if (replay && (i.hasExtra("exportapps") || i.hasExtra("confirmtest") || i.hasExtra("remoteasktest") || i.hasExtra("choosetest"))) { i.removeExtra("exportapps"); i.removeExtra("confirmtest"); i.removeExtra("remoteasktest"); i.removeExtra("choosetest"); return }
@@ -228,6 +241,8 @@ class MainActivity : ComponentActivity() {
             val room = i.getStringExtra(kr.joonlab.foldagent.jobs.JobNotify.EXTRA_ROOM)
             i.removeExtra(kr.joonlab.foldagent.jobs.JobNotify.EXTRA_ROOM)
             if (replay) { Log.w(TAG, "재전달된 원격 확인 열기 무시"); return }
+            // 알림(RemoteAsk.postNotif)이 붙인 표가 없으면 다른 앱이 보낸 것 — 확인 창을 띄우지 않는다
+            if (!IntentGuard.verify(this, i)) { Log.w(TAG, "원격 확인 열기: 앱이 만든 인텐트가 아님 — 무시"); return }
             if (!room.isNullOrBlank()) st.openRoom(room)
             kr.joonlab.foldagent.jobs.RemoteAsk.open(this, askJob)
             return
@@ -239,9 +254,12 @@ class MainActivity : ComponentActivity() {
             // 「이어서 하기」 알림 — 그 방을 열고 남은 단계를 화면을 쓰는 실행으로 시작한다. 되살린 옛 인텐트면 실행하지 않는다(시험 명령과 같은 가드)
             val cont = i.getStringExtra(kr.joonlab.foldagent.jobs.JobNotify.EXTRA_CONTINUE)
             i.removeExtra(kr.joonlab.foldagent.jobs.JobNotify.EXTRA_CONTINUE)
+            // 이어서 하기는 에이전트 실행이다 — 알림(JobNotify.postContinue)이 붙인 표가 있을 때만. 없으면 방만 연다
+            val signed = IntentGuard.verify(this, i)
             if (replay) { Log.w(TAG, "재전달된 방 열기 무시"); return }
             st.openRoom(jobRoom)
-            if (!cont.isNullOrBlank()) run(cont, JSONObject().put("source", "job").put("session", jobRoom).put("then", cont))
+            if (!cont.isNullOrBlank() && !signed) Log.w(TAG, "이어서 하기: 앱이 만든 인텐트가 아님 — 실행하지 않음")
+            if (!cont.isNullOrBlank() && signed) run(cont, JSONObject().put("source", "job").put("session", jobRoom).put("then", cont))
             return
         }
         // 진행 패널을 눌렀다 — 그 작업의 방(이어 갈 방은 바꾸지 않는다). 되살린 옛 인텐트면 무시(엉뚱한 방이 뜬다)

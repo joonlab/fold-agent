@@ -37,6 +37,8 @@
         android:label="폴드 에이전트"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
         <!-- 클립보드 읽기용 투명 화면 — 채팅 태스크를 끌어올리지 않게 별도 affinity -->
