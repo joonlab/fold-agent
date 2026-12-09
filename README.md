@@ -74,6 +74,9 @@
 - Claude Code 위임(`claude_task`): 홈 서버의 헤드리스 Claude Code 가 부작용이 있는 도구를 쓸 때마다 폰에 원문 확인 카드가 뜹니다.
 - 홈 서버는 제 개인 인프라에 묶여 있어 공개하지 않았습니다. 대신 API 계약서와 가짜 응답을 주는 목 서버(`mock_server.py`)를 넣었습니다.
 
+**iPad 판(`ios/`, 2026-11-08)**
+- 같은 에이전트를 SwiftUI 로 옮긴 iPad 앱입니다. 다른 앱을 읽고 누르는 일은 같은 iPad 에서 도는 XCUITest 조작 서버(iosctl, 이 저장소에 없음)가 맡습니다. 빌드·설정·빠진 기능은 [`ios/README.md`](ios/README.md).
+
 ## 구조
 
 ```mermaid
