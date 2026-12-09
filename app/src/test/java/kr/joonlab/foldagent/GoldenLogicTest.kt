@@ -9,7 +9,7 @@ import org.junit.Test
 
 /**
  * 골든 테스트 — 기기·네트워크 없이 도는 순수 로직만(2026-09-30 하네스 결정론검증 자가진단 ⑤).
- * 실행: ./.claude/verify.sh  (= gradlew :app:testDebugUnitTest --offline)
+ * 실행: tools/verify.sh  (= gradlew :app:testDebugUnitTest --offline)
  *
  * 기대값은 README·코드 주석에 적힌 «의도»에서 가져왔다. 기대값을 바꿔야 하면 왜 바뀌는지 커밋에 남긴다.
  */

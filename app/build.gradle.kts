@@ -69,7 +69,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")   // Text·DropdownMenu 정도만 쓴다
     implementation("androidx.activity:activity-compose:1.12.4")
 
-    // JVM 골든 테스트(app/src/test, .claude/verify.sh) — 기기 없이 순수 로직만. 2026-09-30 자가진단 ⑤
+    // JVM 골든 테스트(app/src/test, tools/verify.sh) — 기기 없이 순수 로직만
     // org.json: 단위 테스트의 android.jar 는 org.json 이 껍데기라(호출 시 예외) Agent 의 도구 스키마 초기화가 깨진다 → 실물 구현을 테스트에만
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
