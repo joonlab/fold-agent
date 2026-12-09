@@ -14,8 +14,12 @@ object Prefs {
     val DEFAULT_REPLAN_MODEL: String = BuildConfig.REPLAN_MODEL
     /** 홈 서버 폰 라우트 기본 주소 — docs/server-contract/CONTRACT.md. 비어 있으면 비서·스킬·위임 도구는 「설정 없음」 */
     val DEFAULT_ASSISTANT_BASE: String = BuildConfig.ASSISTANT_BASE
-    /** 직접 도구(web_search·read_url·image_gen)가 LLM 주소의 /v1/responses 에 쓰는 모델 */
+    /** 직접 도구(web_search·read_url·image_gen)가 /v1/responses 에 쓰는 모델.
+     *  2026-11-04: gpt-5.5 가 은퇴해 기본값을 gpt-6.1-sol 로 바꿨다. 은퇴 모델로 저장된 설정은 아래 oaiToolModel 이 새 기본값으로 돌린다 */
     val DEFAULT_OAI_TOOL_MODEL: String = BuildConfig.OAI_TOOL_MODEL
+    /** 직접 도구 주소. 비우면 대화 모델 주소(base)를 그대로 쓴다.
+     *  OpenAI 호환 프록시 중에는 빌트인 툴(web_search·image_generation)을 지우고 넘기는 것이 있다 — 그때는 빌트인 툴을 살려 두는 주소를 따로 준다 */
+    val DEFAULT_OAI_TOOL_BASE: String = BuildConfig.OAI_TOOL_BASE
 
     private fun sp(c: Context) = c.getSharedPreferences("agent", Context.MODE_PRIVATE)
 
@@ -35,7 +39,14 @@ object Prefs {
     fun setReplanModel(c: Context, v: String) = sp(c).edit().putString("replanModel", v.trim()).apply()
     fun replanFallback(c: Context) = sp(c).getString("replanFallback", BuildConfig.REPLAN_FALLBACK_MODEL)!!.ifBlank { BuildConfig.REPLAN_FALLBACK_MODEL }
     /** 직접 도구 모델(web_search·read_url·image_gen). 대화 모델(model)과 따로 둔다 — 호스티드 도구(web_search·image_generation)를 받는 모델이어야 해서 */
-    fun oaiToolModel(c: Context) = sp(c).getString("oaiToolModel", DEFAULT_OAI_TOOL_MODEL)!!.ifBlank { DEFAULT_OAI_TOOL_MODEL }
+    fun oaiToolModel(c: Context): String {
+        val v = sp(c).getString("oaiToolModel", DEFAULT_OAI_TOOL_MODEL)!!.ifBlank { DEFAULT_OAI_TOOL_MODEL }
+        return if (v in RETIRED_TOOL_MODELS) DEFAULT_OAI_TOOL_MODEL else v   // 은퇴 모델로 저장돼 있으면 새 기본값
+    }
+    private val RETIRED_TOOL_MODELS = setOf("gpt-5.5", "gpt-5.4", "gpt-5.4-mini")
+    /** 직접 도구 주소 — 대화 모델 주소(base)와 따로. 빌트인 툴을 지우지 않는 중계여야 한다 */
+    fun oaiToolBase(c: Context): String =
+        sp(c).getString("oaiToolBase", DEFAULT_OAI_TOOL_BASE)!!.ifBlank { DEFAULT_OAI_TOOL_BASE }.ifBlank { base(c) }
     fun setOaiToolModel(c: Context, v: String) = sp(c).edit().putString("oaiToolModel", v.trim()).apply()
     fun apiKey(c: Context) = sp(c).getString("key", "")!!
     /** 앱을 열면 바로 듣기 — 기본 끔(사용자 2026-09-28). 설정 「열자마자 듣기」로 켤 수 있다 */

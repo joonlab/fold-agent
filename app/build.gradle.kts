@@ -37,7 +37,9 @@ android {
         buildConfigField("String", "LLM_MODEL", q(cfg("foldagent.model", "FOLDAGENT_MODEL", "gpt-5.6-sol")))
         buildConfigField("String", "REPLAN_MODEL", q(cfg("foldagent.replanModel", "FOLDAGENT_REPLAN_MODEL", "gpt-6-astra")))
         buildConfigField("String", "REPLAN_FALLBACK_MODEL", q(cfg("foldagent.replanFallback", "FOLDAGENT_REPLAN_FALLBACK", "gpt-6-sol")))
-        buildConfigField("String", "OAI_TOOL_MODEL", q(cfg("foldagent.oaiToolModel", "FOLDAGENT_OAI_TOOL_MODEL", "gpt-5.5")))
+        buildConfigField("String", "OAI_TOOL_MODEL", q(cfg("foldagent.oaiToolModel", "FOLDAGENT_OAI_TOOL_MODEL", "gpt-6.1-sol")))
+        // 직접 도구(web_search·read_url·image_gen) 주소. 비우면 LLM_BASE 를 쓴다. 빌트인 툴을 지우는 프록시 뒤라면 따로 준다
+        buildConfigField("String", "OAI_TOOL_BASE", q(cfg("foldagent.oaiToolBase", "FOLDAGENT_OAI_TOOL_BASE", "")))
         // 홈 서버(비서 도구·스킬 게이트웨이·Claude Code 위임) 주소. 비워 두면 해당 도구는 「설정 없음」으로 실패한다
         // 계약서: docs/server-contract/CONTRACT.md · 목 서버: docs/server-contract/mock_server.py
         buildConfigField("String", "ASSISTANT_BASE", q(cfg("foldagent.assistantBase", "FOLDAGENT_ASSISTANT_BASE", "")))
@@ -45,6 +47,8 @@ android {
         buildConfigField("String", "TRUSTED_HOST_SUFFIX", q(cfg("foldagent.trustedHostSuffix", "FOLDAGENT_TRUSTED_HOST_SUFFIX", "")))
         // 메일 도구 확인 창에 보여 줄 발신 주소(서버가 실제로 쓰는 주소와 맞춘다). 비우면 「서버 설정 주소」
         buildConfigField("String", "MAIL_FROM_LABEL", q(cfg("foldagent.mailFrom", "FOLDAGENT_MAIL_FROM", "")))
+        // 「내 메일로 보내 줘」의 받는 주소(사용자 본인). 비우면 모델이 주소를 되묻는다
+        buildConfigField("String", "MAIL_SELF", q(cfg("foldagent.mailSelf", "FOLDAGENT_MAIL_SELF", "")))
         // 재설치가 진짜 반영됐는지 화면에서 확인하려고 빌드 시각을 박는다.
         buildConfigField("String", "BUILD_TIME", "\"${SimpleDateFormat("MM-dd HH:mm:ss").format(Date())}\"")
     }
@@ -64,4 +68,9 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")   // Text·DropdownMenu 정도만 쓴다
     implementation("androidx.activity:activity-compose:1.12.4")
+
+    // JVM 골든 테스트(app/src/test, .claude/verify.sh) — 기기 없이 순수 로직만. 2026-09-30 자가진단 ⑤
+    // org.json: 단위 테스트의 android.jar 는 org.json 이 껍데기라(호출 시 예외) Agent 의 도구 스키마 초기화가 깨진다 → 실물 구현을 테스트에만
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

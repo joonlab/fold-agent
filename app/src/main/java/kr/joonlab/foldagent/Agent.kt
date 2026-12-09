@@ -60,7 +60,7 @@ class Agent(
         private val ASSISTANT_TIMEOUT_MS = mapOf(
             "agenda" to 40_000, "brief_latest" to 30_000, "mail_triage" to 100_000, "mail_awaiting" to 100_000, "mail_search" to 40_000,
             "mail_read" to 40_000, "memory_search" to 25_000, "memory_get" to 25_000, "memory_add" to 25_000,
-            "event_create" to 40_000, "event_delete" to 40_000, "mail_send" to 40_000, "mail_reply" to 70_000,
+            "event_create" to 40_000, "event_update" to 40_000, "event_delete" to 40_000, "mail_send" to 40_000, "mail_reply" to 70_000,
         )
         private const val WARN_REPEATS = 3   // 효과 없는 같은 동작이 이만큼이면 모델에게 경고
         private const val STOP_REPEATS = 5   // 이만큼이면 중단
@@ -83,6 +83,14 @@ class Agent(
         private const val FALLBACK_CHALLENGE = "확인 필요: 지금까지 화면 없는 도구만 쓰고 요청을 못 채웠다. 끝내기 전에 앱 화면으로 한 번 더 해 본다 — " +
             "그 일을 하는 앱을 열어 검색·목록에서 찾는다(예: 문자 = 메시지 앱에서 이름 검색 · 번호 = 연락처 앱 · 설정 = 설정 검색 · 파일 = 내 파일). " +
             "사용자에게 정보를 더 달라고 묻기 전에 폰에서 찾을 수 있는 건 찾는다. 금지된 일이거나 화면으로도 안 되는 게 분명하면 그 이유로 다시 finish"
+        /**
+         * 사용자에게 되묻는 답 — 화면으로 한 번 더(fallback_challenge)를 걸지 않는다. 받는 사람을 묻는 답에 걸려 쓸데없이 Gmail 앱을 열었다(2026-09-30 run 211835-620)
+         */
+        private val ASKS_USER = Regex("(\\?|？|알려 ?주세요|말씀해 ?주세요|정해 ?주세요|골라 ?주세요|주시면)")
+        /** 「없다·전부 ~ 상태」 결론 — 목록 끝까지 안 봤으면 되돌리는 대상 */
+        private val NEGATIVE_ANSWER = Regex("(없(어|습|네|다|음)|안 보|못 찾|하나도|모두 꺼|전부 꺼|다 꺼져|모두 켜|전부 켜|0개|이미 .{0,6}(꺼|켜))")
+        private const val LIST_END_CHALLENGE = "확인 필요: 지금 화면의 목록은 아래로 더 있다([↓더 있음]) — 첫 화면만 보고 「없다·전부 ~ 상태」로 끝내면 틀린다. " +
+            "끝까지 확인한 뒤 다시 판정할 것(알람이면 alarms 도구 한 번으로 끝까지 훑는다). 이미 끝까지 본 게 확실하면 그 근거로 다시 finish"
         private const val ZERO_STEP_CHALLENGE = "확인 필요: 이번 요청에서 아직 아무 도구도 실행하지 않았다. 지금 화면은 이전 작업이 남긴 것일 수 있다(그걸 이번 결과로 보고하면 거짓 성공이다). " +
             "새로 만들기·쓰기·캡처·보내기처럼 해야 하는 일이면 지금 도구로 실행한다. 요청한 상태가 정말 이미 되어 있으면 finish 메시지에 「이미 ~ 상태」라고 근거와 함께 다시 말한다."
         // 앱 사용 중지·제거도 실행 버튼이다 — 런처 길게 누르기 팝업 「사용 중지」가 게이트에 안 걸렸다(2026-09-28). 「홈 화면에서 제거」도 함께 걸린다(묻는 쪽이라 둔다)
@@ -93,7 +101,8 @@ class Agent(
         )
 
         fun isRiskyAction(label: String): Boolean =
-            label.split(Regex("[,·\\n]")).map { it.trim() }.filter { it.isNotEmpty() }.take(2)
+            // 숫자 사이 쉼표(4,500원)는 마디 구분자가 아니다
+            label.split(Regex("(?<!\\d),|,(?!\\d)|[·\\n]")).map { it.trim() }.filter { it.isNotEmpty() }.take(2)
                 .any { it.length <= 14 && ACTION_LABEL.matches(it) }
 
         private val BASE_PROMPT = """
@@ -235,11 +244,18 @@ class Agent(
                 .put("value", p("string", "set 일 때 사람 말 그대로: on/off · 켜기/끄기 · 화면 꺼짐 시간은 「5분」「30초」「최대」")), listOf("action")))
             .put(fn("stopwatch", "스톱워치를 시작(멈춘 것은 이어서)·정지·초기화·구간 기록하거나 경과 시간을 본다(시계 앱을 알아서 조작)", JSONObject()
                 .put("action", JSONObject().put("type", "string").put("enum", JSONArray(listOf("start", "stop", "reset", "lap", "get")))), listOf("action")))
+            .put(fn("alarms", "시계 앱 알람을 한꺼번에 본다·끈다·켠다 — 코드가 알람 목록을 끝까지 훑고 스위치를 바꾼 뒤 다시 읽어 확인한다(한 단계). " +
+                "「알람 다 꺼 줘」「켜진 알람 뭐 있어」「7시 알람 꺼 줘」는 이것으로(시계 앱을 한 칸씩 스크롤·탭하지 않는다). 새 알람 만들기는 set_alarm", JSONObject()
+                .put("action", JSONObject().put("type", "string").put("enum", JSONArray(listOf("list", "off", "on")))
+                    .put("description", "list = 전부 보기(켜짐/꺼짐) · off = 끄기 · on = 켜기"))
+                .put("times", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string"))
+                    .put("description", "대상 시각 24시간 HH:MM 여럿(예 [\"07:00\",\"19:30\"]) — 생략하면 전부(off 는 켜진 것 전부)")), listOf("action")))
             .put(fn("swipe", "손가락으로 밀기(스크롤로 안 되는 것: 알림·목록 항목 밀어서 지우기/메뉴, 카드 넘기기, 지도 이동, 화면 가장자리에서 끌어오기). direction 은 손가락이 움직이는 방향", JSONObject()
                 .put("direction", JSONObject().put("type", "string").put("enum", JSONArray(listOf("left", "right", "up", "down"))))
                 .put("index", p("integer", "이 항목 위에서 민다(생략하면 화면 가운데)"))
                 .put("from_edge", p("boolean", "화면 가장자리에서 시작(엣지 패널·뒤로 제스처 등)")), listOf("direction")))
-            .put(fn("set_alarm", "알람을 맞춘다", JSONObject()
+            .put(fn("set_alarm", "알람을 맞춘다(7초). 「7시 알람 켜 줘」처럼 시각으로 말하면 이것 — 같은 시각 이름 없는 알람이 있으면 시계가 그걸 켠다(사용자 결정 2026-09-30). " +
+                "알람 이름으로 말하거나(「면도기 알람 켜 줘」) 여러 개를 한꺼번에 켜고 끄거나 끄기·목록은 alarms", JSONObject()
                 .put("hour", p("integer", "0-23")).put("minute", p("integer", "0-59")).put("label", p("string", "알람 이름(선택)")), listOf("hour", "minute")))
             .put(fn("open_link", "딥링크/URL 로 앱의 특정 화면을 바로 연다(검색 결과·길찾기·전화 걸기 화면 등)", JSONObject()
                 .put("uri", p("string", "예: https://m.youtube.com/results?search_query=… · tel:0101234 (다이얼만 열림)"))
@@ -251,6 +267,11 @@ class Agent(
                 .put("package", p("string", "특정 앱의 화면일 때 그 앱(이름 또는 패키지). 예: page=APPLICATION_DETAILS_SETTINGS(앱 정보) · APP_NOTIFICATION_SETTINGS(그 앱 알림)")), listOf("page")))
             .put(fn("set_timer", "타이머를 맞춘다", JSONObject()
                 .put("seconds", p("integer", "초")).put("label", p("string", "타이머 이름(선택)")), listOf("seconds")))
+            .put(fn("tap_point", "화면 목록(번호)에 안 잡히는 버튼을 좌표로 누른다 — 시스템 팝업(eSIM 「설정」 등)처럼 look 으로만 보이는 것. " +
+                "먼저 look 으로 그 버튼의 위치를 물어 사진 좌표 (x, y) 를 받고, 그 값을 그대로 넣는다. 번호로 누를 수 있으면 tap 을 쓴다. 누르기 전에 늘 사용자 확인 창이 뜬다", JSONObject()
+                .put("x", p("integer", "마지막 look 사진 기준 x"))
+                .put("y", p("integer", "마지막 look 사진 기준 y"))
+                .put("label", p("string", "누르는 버튼 이름(확인 창에 보인다) 예: 설정")), listOf("x", "y", "label")))
             .put(fn("look", "지금 화면을 스크린샷으로 보고 질문에 답을 받는다(사진·영상·그림 내용 파악용). 보안 화면은 검게 나온다. files 를 주면 화면 대신 [받은 파일] 의 이미지들을 본다", JSONObject()
                 .put("question", p("string", "화면에서 알고 싶은 것. 예: 이 스토리 사진에 무엇이 있나, 글자는 뭐라고 쓰여 있나"))
                 .put("files", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string"))
@@ -304,6 +325,10 @@ class Agent(
     private val messages = ArrayList<JSONObject>()
     private val steps = JSONArray()                 // 레시피용 요약 경로
     private val failedAppNames = ArrayList<String>() // open_app 실패 이름 — 결국 연 앱과 이어 별칭으로 배운다
+    /** 이름 실패 때 앞에 있던 앱 — 거기 그대로면 도착이 아니다(실패한 그 단계에 「메모장 → 쿠팡」을 배웠다, 2026-09-26 run 174339-705) */
+    private var failedFromPkg: String? = null
+    /** 방금 도구가 실패로 끝났나 — finish 없이 글로 끝날 때 성공으로 치지 않는다(2026-09-29 run 131644-319: 삭제 거부 뒤 「못 했다」 글로 끝나 ok·성공 경로 저장) */
+    private var lastToolFailed = false
     private val notedPkgs = HashSet<String>()
     private val memo = ArrayList<String>()             // note 도구 — 요청마다 [메모]로 다시 붙인다
     private val actionHistory = ArrayList<String>()    // 오가는 반복(A→B→A→B) 감시용
@@ -321,6 +346,8 @@ class Agent(
     /** 이번 실행에 화면 도구를 한 번이라도 썼나 · 화면 없는 도구만 쓰고 실패로 끝내려 할 때 한 번 되돌렸나 */
     private var usedScreen = false
     private var fallbackChallenged = false
+    /** 이번 실행의 마지막 화면 look 사진 (폭, 높이, 화면→사진 배율) — tap_point 좌표 기준 */
+    private var lookShot: Triple<Int, Int, Float>? = null
     /** 사람 개입에서 10분 동안 「이어서」가 없어 멈췄다 */
     private var hitlTimedOut = false
     /** 이번 실행에 choose_way 를 보일지 — 설정 꺼짐·자동 이어가기(화면 없이 도는 실행)면 뺀다 */
@@ -466,7 +493,11 @@ class Agent(
                 svc.status("🤔 생각 중… ($step)")
                 val ts = SystemClock.uptimeMillis()
                 svc.agentThinking = true
-                val resp = try { llm.chat(requestMessages(), tools) } finally { svc.agentThinking = false }
+                // 긴 글(문서·메일 본문)을 쓰는 호출은 1분을 넘긴다 — 쓰는 중임을 패널에 보인다(2026-09-30 timeout 사고)
+                val stepNow = step
+                val resp = try {
+                    llm.chat(requestMessages(), tools) { chars -> if (chars >= 300) svc.status("✍️ 긴 글을 쓰는 중… ${chars}자 ($stepNow)") }
+                } finally { svc.agentThinking = false }
                 // 기다리는 사이 사용자가 넘겨받았다 — 이 답은 멈추기 전 화면 기준이라 버리고, 이어서 때 새 화면으로 다시 묻는다(사용자 결정)
                 if (svc.hitl != null) {
                     trace.event("hitl_discard", JSONObject().put("step", step).put("ms", SystemClock.uptimeMillis() - ts))
@@ -489,6 +520,11 @@ class Agent(
                     final = content?.takeIf { it.isNotBlank() } ?: "완료했습니다."
                     // finish 없이 글로 끝내도 같은 판정 — 「첨부 오류로 저장 안 됐다」고 말하며 ok 로 끝났다(2026-09-26 QA17)
                     if (noteWriteFailed) status = "failed"
+                    // 마지막 도구가 실패(게이트 거부 포함)인 채 글로 끝냈다 — 못 이룬 것이다. 성공 경로에 실패한 길이 저장되지 않게
+                    if (lastToolFailed && !handedOffThen) {
+                        status = "failed"
+                        trace.event("text_end_after_fail", JSONObject().put("step", step))
+                    }
                     break
                 }
 
@@ -502,7 +538,8 @@ class Agent(
                         k > 0 -> "실행 안 함: 한 번에 도구 하나만 호출할 것"
                         cancelled -> "사용자가 작업을 멈춤"
                         name == "finish" && args.optBoolean("success", true) && needsZeroStepChallenge() -> ZERO_STEP_CHALLENGE
-                        name == "finish" && !args.optBoolean("success", true) && needsFallbackChallenge() -> FALLBACK_CHALLENGE
+                        name == "finish" && !args.optBoolean("success", true) && !ASKS_USER.containsMatchIn(args.optString("message")) && needsFallbackChallenge() -> FALLBACK_CHALLENGE
+                        name == "finish" && needsListEndChallenge(args.optString("message")) -> LIST_END_CHALLENGE
                         name == "finish" -> {
                             final = args.optString("message", "완료했습니다.")
                             // 조건 체크리스트: 하나라도 met=false 면 모델이 success=true 라고 해도 실패로 기록한다
@@ -518,9 +555,10 @@ class Agent(
                             done = true; "종료"
                         }
                         else -> {
-                            Log.i(TAG, "step $step → $name $args")
+                            Log.i(TAG, "step $step → $name ${args.toString().let { if (it.length > 200) it.take(200) + "…(${it.length}자)" else it }}")   // 메일 본문·첨부 전문이 찍혔다(2026-10-01)
                             val fs0 = failStreak
                             execute(step, name, args).also { r ->
+                                lastToolFailed = r.startsWith("실패") || r.startsWith("막힘") || r.startsWith("사용자가 거부")   // 화면 게이트 거부는 「사용자가 거부함 — …」
                                 replanner.observe(step, name, args, r, lastChanged, lastVisit, lastUnchangedWarn, failStreak > fs0)
                             }
                         }
@@ -596,7 +634,8 @@ class Agent(
         val acted = (0 until steps.length()).any { steps.getJSONObject(it).let { st -> st.optString("tool") !in setOf("note", "geocode", "list_apps", "look", "clipboard", "choose_way", "save_to_downloads") + PRIVATE_READ_TOOLS + REMOTE_TOOLS &&
             !(st.optString("tool") == "system_setting" && st.optString("summary").startsWith("get ")) } }
         if (!acted && status != "cancel") svc.showChat()
-        Log.i(TAG, "finish[$status]: $final")
+        // 답엔 화면에서 읽은 개인 정보(전화·이메일·회원번호)가 들어간다 — logcat 엔 첫 줄 앞부분·길이만(2026-09-29 실측: 답 전문이 찍힘)
+        Log.i(TAG, "finish[$status]: ${Plain.logHead(final ?: "")}")
         svc.status("${if (status == "ok") "✅" else "⚠️"} $final")
         svc.speak(final!!)
         return status
@@ -761,6 +800,10 @@ class Agent(
             usedScreen = true
             val wasInApp = inApp
             inApp = false
+            // 사용자가 실행 중에 방을 열어 보는 중이면 물리기 전에 기다린다(방을 나가거나 ▶ · 최대 2분)
+            val waited = svc.waitWhileRoomViewed { cancelled }
+            if (waited > 0) trace.event("room_wait", JSONObject().put("step", step).put("ms", waited).put("tool", name))
+            if (cancelled) return "사용자가 작업을 멈춤"
             val y = svc.yieldApp()
             if (y == AgentService.Yield.FAILED) {
                 trace.event("yield_failed", JSONObject().put("step", step).put("tool", name))
@@ -793,8 +836,11 @@ class Agent(
                     "받은 이미지 ${imgs.size}장을 본 결과: ${ans.ifBlank { "(답 없음)" }}"
                 } else {
                     val img = svc.screenshotJpegBase64() ?: throw IllegalStateException("스크린샷 실패(보안 화면이거나 권한 없음)")
+                    val shot = svc.lastShot
+                    lookShot = shot
+                    val frame = shot?.let { " 사진 크기는 ${it.first}x${it.second} 픽셀이다 — 위치를 물으면 이 사진 기준 픽셀 좌표 (x, y) 로 답한다." } ?: ""
                     val ans = LlmClient(Prefs.base(svc), Prefs.model(svc), Prefs.apiKey(svc)).vision(
-                        "너는 안드로이드 폰 화면을 대신 보는 눈이다. 한국어로 사실만, 보이는 것만 답한다. 질문: $q", img)
+                        "너는 안드로이드 폰 화면을 대신 보는 눈이다. 한국어로 사실만, 보이는 것만 답한다.$frame 질문: $q", img)
                     "눈으로 본 결과: ${ans.ifBlank { "(답 없음)" }}"
                 }
             } catch (e: Exception) { "look 실패: ${e.message}" }
@@ -880,6 +926,8 @@ class Agent(
                     a.optJSONArray("include")?.let { j -> (0 until j.length()).map { j.optString(it) }.filter { it.isNotBlank() } } ?: emptyList())
                 "quick_toggle" -> quickToggle(a.optString("tile"), a.optBoolean("on", true))
                 "stopwatch" -> stopwatch(a.optString("action"))
+                "tap_point" -> tapPoint(a.optInt("x", -1), a.optInt("y", -1), a.optString("label").trim())
+                "alarms" -> alarms(a.optString("action"), a.optJSONArray("times")?.let { j -> (0 until j.length()).map { j.optString(it).trim() }.filter { it.isNotEmpty() } } ?: emptyList())
                 "swipe" -> swipeTool(a.optString("direction"), a.optInt("index", -1), a.optBoolean("from_edge", false))
                 "geocode" -> return geocodeTool(step, a)
                 "wait" -> { Thread.sleep((a.optDouble("seconds", 1.0).coerceIn(0.5, 5.0) * 1000).toLong()); "기다림" }
@@ -914,7 +962,7 @@ class Agent(
         val typedVerified = name == "type_text" && (outcome.contains("(키보드 입력") || outcome.startsWith("이어 쓰기:")) && !outcome.contains("읽을 수 없")
         if (!changed && typedVerified) {
             outcome += "\n(입력은 편집기에서 확인됨 — 화면 목록은 늦게 갱신될 수 있으니 다시 넣지 말 것)"
-        } else if (!changed && name !in setOf("wait", "quick_toggle", "capture", "trash_captures")) {   // capture 는 화면을 안 바꾸는 게 정상
+        } else if (!changed && name !in setOf("wait", "quick_toggle", "capture", "trash_captures", "alarms")) {   // capture 는 화면을 안 바꾸는 게 정상
             repeatCount = if (key == repeatKey) repeatCount + 1 else 1
             repeatKey = key
             outcome += "\n⚠️ 화면 변화 없음"
@@ -982,6 +1030,8 @@ class Agent(
         "capture" -> (if (a.has("from_index")) "[${a.optInt("from_index")}~${a.optInt("to_index", a.optInt("from_index"))}] " else "전체 ") + a.optString("name")
         "quick_toggle" -> a.optString("tile") + if (a.optBoolean("on", true)) " on" else " off"
         "stopwatch" -> a.optString("action")
+        "tap_point" -> "「${a.optString("label")}」 (${a.optInt("x")},${a.optInt("y")})"
+        "alarms" -> a.optString("action") + (a.optJSONArray("times")?.let { " " + (0 until it.length()).joinToString(",") { i -> it.optString(i) } } ?: " 전부")
         "clipboard" -> a.optString("action") + a.optString("text").let { if (it.isBlank()) "" else " 「${it.take(30)}」" }
         "open_screen" -> a.optString("name") + a.optString("title").let { if (it.isBlank()) "" else " 「$it」" }
         "swipe" -> a.optString("direction") + (if (a.has("index")) " [${a.optInt("index")}]" else "") + if (a.optBoolean("from_edge")) " 가장자리" else ""
@@ -998,7 +1048,7 @@ class Agent(
 
     /** open_app 이 실패한 이름이 있는데 결국 어떤 앱에 도착했다면, 그 이름을 그 앱의 별칭으로 배운다. */
     private fun learnAlias(pkg: String) {
-        if (failedAppNames.isEmpty() || pkg == "?" || pkg == homePkg || pkg == svc.packageName) return
+        if (failedAppNames.isEmpty() || pkg == "?" || pkg == homePkg || pkg == svc.packageName || pkg == failedFromPkg) return
         if (launcherApps().none { it.first.activityInfo.packageName == pkg }) return
         failedAppNames.forEach { n ->
             kb.addAlias(n, pkg)
@@ -1079,6 +1129,24 @@ class Agent(
         trace.event("fallback_challenge", JSONObject().put("steps", steps.length()))
         return true
     }
+
+    /**
+     * 목록이 아래로 더 있는데(스크롤 가능) 한 번도 안 내리고 「없다·모두 꺼짐」으로 끝내려 한다 — 한 번 되돌린다.
+     * 2026-09-30 「알람 다 꺼 줘」: 첫 화면의 꺼진 4개만 보고 「켜진 알람이 없다」(켜진 6개가 아래에 있었다, 👎)
+     */
+    private fun needsListEndChallenge(message: String): Boolean {
+        if (listEndChallenged || cancelled) return false
+        val s = snap ?: return false
+        if (s.scrollMore?.forward != true) return false
+        if (!NEGATIVE_ANSWER.containsMatchIn(message)) return false
+        // 이번 실행에 이 앱에서 목록을 내렸거나 코드가 끝까지 훑은 도구(alarms)를 썼으면 안 건다
+        val scanned = (0 until steps.length()).any { steps.getJSONObject(it).optString("tool") in setOf("scroll", "alarms", "capture") }
+        if (scanned) return false
+        listEndChallenged = true
+        trace.event("list_end_challenge", JSONObject().put("pkg", s.pkg))
+        return true
+    }
+    private var listEndChallenged = false
 
     private fun needsZeroStepChallenge(): Boolean {
         if (zeroStepChallenged || steps.length() > 0 || !ACTION_REQ.containsMatchIn(task)) return false
@@ -1552,6 +1620,132 @@ class Agent(
         return "스톱워치 $action: ${word(before)} → ${word(after)} · 경과 ${elapsed()}"
     }
 
+    /**
+     * 알람 한꺼번에(사용자 2026-09-30): 「알람 다 꺼 줘」가 첫 화면만 보고 「켜진 알람 없음」으로 끝났고(목록 아래에 켜진 6개),
+     * 다시 시키자 한 칸씩 스크롤·탭 17단계·101초였다 → 코드가 알람 목록을 맨 위부터 끝까지 훑으며 스위치를 바꾸고 다시 읽어 확인한다.
+     * 스위치 설명 = 「오전 07:00, 10월 1일 목요일」(id alarm_onoff_switch). 수면 모드 카드는 뺀다.
+     */
+    private fun alarms(action: String, times: List<String>): String {
+        if (action !in setOf("list", "off", "on")) return "실패: action 은 list · off · on"
+        val pkg = "com.sec.android.app.clockpackage"
+        // 24시간 "07:00" → 스위치 설명 안의 「오전 07:00,」(이름 붙은 알람은 「엽떡 주문, 오후 08:20, …」처럼 이름이 앞에 온다)
+        val wanted = times.map { t ->
+            val m = Regex("^(\\d{1,2}):(\\d{2})$").find(t) ?: return "실패: times 는 24시간 HH:MM(받은 값: $t)"
+            val h = m.groupValues[1].toInt(); val mm = m.groupValues[2]
+            if (h !in 0..23) return "실패: 시각 범위 밖 $t"
+            (if (h < 12) "오전" else "오후") + " %02d:%s".format(if (h % 12 == 0) 12 else h % 12, mm)
+        }
+        fun matches(desc: String) = wanted.isEmpty() || wanted.any { desc.startsWith("$it,") || desc.contains(", $it,") }
+        fun area(): Rect? = findAll { it.viewIdResourceName == "$pkg:id/alarm_main_layout" }.firstOrNull()?.let { n -> Rect().also { n.getBoundsInScreen(it) } }
+        // 목록 안에 온전히 보이는 스위치만(위아래로 잘린 카드는 다음 쪽에서)
+        fun visible(): List<AccessibilityNodeInfo> {
+            val a = area() ?: return emptyList()
+            return findAll { it.viewIdResourceName == "$pkg:id/alarm_onoff_switch" }.filter { n ->
+                val r = Rect(); n.getBoundsInScreen(r); r.height() > 20 && r.top >= a.top && r.bottom <= a.bottom
+            }.sortedBy { n -> Rect().also { n.getBoundsInScreen(it) }.top }
+        }
+        fun sig() = visible().joinToString("|") { (it.contentDescription ?: "").toString() + "@" + it.isChecked }
+        fun display(desc: String): String {
+            val parts = desc.split(", ")
+            val ti = parts.indexOfFirst { it.startsWith("오전 ") || it.startsWith("오후 ") }
+            if (ti < 0) return desc.take(30)
+            val label = parts.take(ti).joinToString(", ")
+            return (if (label.isNotEmpty()) "$label " else "") + parts[ti] + (parts.getOrNull(ti + 1)?.let { " ($it)" } ?: "")
+        }
+        // 이 목록은 접근성 스크롤(SCROLL_FORWARD)이 true 만 돌려주고 안 움직인다(2026-09-30 실측: 57개 중 7개만 봄) — 손가락으로 민다.
+        // 보이는 항목이 한 번 밀어도 그대로면 끝
+        fun page(forward: Boolean): Boolean {
+            val a = area() ?: return false
+            val before = sig()
+            val x = a.centerX().toFloat()
+            // 천천히 민다 — 빠르게 밀면 관성으로 튕겨 카드를 건너뛴다. 위아래 카드가 겹치게 넘기고, 겹친 건 설명별 목록으로 합친다
+            val (y1, y2) = if (forward) a.top + a.height() * 0.80f to a.top + a.height() * 0.25f else a.top + a.height() * 0.25f to a.top + a.height() * 0.80f
+            svc.swipe(x, y1, x, y2, 600)
+            Thread.sleep(400)
+            return sig() != before
+        }
+        if (area() == null) {
+            val launch = svc.packageManager.getLaunchIntentForPackage(pkg) ?: return "실패: 시계 앱 없음"
+            svc.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            Thread.sleep(1200)
+            if (area() == null) {
+                val tab = findAll { it.contentDescription?.toString() == "알람" && it.packageName == pkg }.firstOrNull()
+                    ?: return "실패: 시계 앱에서 알람 탭을 못 찾음"
+                var c: AccessibilityNodeInfo? = tab
+                while (c != null && !c.isClickable) c = c.parent
+                (c ?: tab).performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                Thread.sleep(1000)
+            }
+        }
+        if (area() == null) return "실패: 알람 목록이 안 보임"
+        val t0 = SystemClock.uptimeMillis()
+        var n = 0
+        while (n < 30 && page(false)) n++                        // 맨 위로
+        // 같은 설명의 알람이 여럿일 수 있다(「오전 04:40」 두 개) — 설명별 상태 목록을 쪽마다 모아 가장 긴 것을 쓴다
+        val states = LinkedHashMap<String, List<Boolean>>()
+        val changed = ArrayList<String>(); val failed = ArrayList<String>()
+        val want = action == "on"
+        var pages = 0
+        while (pages < 40) {
+            pages++
+            val byDesc = LinkedHashMap<String, MutableList<Boolean>>()
+            for (sw in visible()) {
+                val desc = sw.contentDescription?.toString()?.trim().orEmpty()
+                if (desc.isEmpty()) continue
+                var on = sw.isChecked
+                if (action != "list" && matches(desc) && on != want) {
+                    val r = Rect().also { sw.getBoundsInScreen(it) }
+                    sw.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    // 누른 뒤 카드가 움직여 같은 자리로 다시 찾으면 빗나갔다(실제로 바뀌었는데 「안 바뀜」, 2026-09-30) —
+                    // 같은 설명 중 가장 가까운 카드를 1.5초까지 다시 읽는다
+                    var tries = 0
+                    while (tries < 6) {
+                        Thread.sleep(250); tries++
+                        val again = visible().filter { v -> v.contentDescription?.toString()?.trim() == desc }
+                            .minByOrNull { v -> kotlin.math.abs(Rect().also { v.getBoundsInScreen(it) }.top - r.top) }
+                        on = again?.isChecked ?: on
+                        if (on == want) break
+                    }
+                    if (on == want) changed += display(desc) else failed += display(desc)
+                }
+                byDesc.getOrPut(desc) { ArrayList() } += on
+            }
+            byDesc.forEach { (d, l) -> if ((states[d]?.size ?: 0) <= l.size) states[d] = l }
+            if (!page(true)) break
+        }
+        // 끝에 맨 위로 되돌리지 않는다 — 61개 기준 20초가 더 들었고(53초), 다음 호출은 어차피 맨 위부터 훑는다
+        val total = states.values.sumOf { it.size }
+        val onList = states.flatMap { (d, l) -> l.filter { it }.map { display(d) } }
+        val missing = wanted.filter { w -> states.keys.none { it.startsWith("$w,") || it.contains(", $w,") } }
+        trace.event("alarms", JSONObject().put("action", action).put("total", total).put("on", onList.size).put("changed", changed.size)
+            .put("failed", failed.size).put("pages", pages).put("ms", SystemClock.uptimeMillis() - t0))
+        return buildString {
+            append("알람 ${total}개를 목록 맨 위부터 끝까지 확인")
+            if (total == 0) append(" — 알람이 하나도 없다")
+            if (action != "list") {
+                append(" · ${if (want) "켠" else "끈"} 것 ${changed.size}개" + if (changed.isNotEmpty()) ": ${changed.joinToString(", ")}" else " (바꿀 것 없음)")
+                if (failed.isNotEmpty()) append(" · ⚠️ 안 바뀐 것 ${failed.size}개: ${failed.joinToString(", ")}")
+            }
+            append(" · 지금 켜짐 ${onList.size}개" + if (onList.isNotEmpty()) ": ${onList.take(20).joinToString(", ")}" + (if (onList.size > 20) " 외 ${onList.size - 20}개" else "") else "")
+            if (missing.isNotEmpty()) append(" · 없는 시각: ${missing.joinToString(", ")}")
+        }.let { if (failed.isNotEmpty()) "실패: 일부 스위치가 안 바뀜 — $it" else it }
+    }
+
+    /**
+     * 좌표 탭(사용자 결정 2026-10-01): 화면 트리에 안 잡히는 시스템 팝업 버튼(eSIM 「설정」 — 구글 서비스 창)을 look 좌표로 누른다.
+     * 번호가 없으니 이름으로 위험을 못 가린다 → 늘 확인 게이트. 좌표는 마지막 look 사진 기준을 화면 좌표로 바꾼다(사진은 긴 변 1024px).
+     */
+    private fun tapPoint(x: Int, y: Int, label: String): String {
+        val shot = lookShot ?: return "실패: 이번 실행에서 화면 look 을 아직 안 했다 — 먼저 look 으로 그 버튼의 사진 좌표를 받을 것"
+        if (label.isEmpty()) return "실패: label(누르는 버튼 이름)이 필요하다"
+        if (x !in 0 until shot.first || y !in 0 until shot.second) return "실패: 좌표가 사진(${shot.first}x${shot.second}) 밖이다"
+        val sx = x / shot.third; val sy = y / shot.third
+        val ok = svc.confirm("「$label」 — 화면 목록에 안 잡히는 버튼을 좌표로 누를까요?\n\n위치: 화면 (${sx.toInt()}, ${sy.toInt()}) · look 사진 ($x, $y)\n※ 좌표가 조금 어긋나면 옆 버튼이 눌릴 수 있어요")
+        trace.event("confirm", JSONObject().put("label", label).put("what", "좌표 탭").put("ok", ok))
+        if (!ok) return "사용자가 거부함 — 이 동작은 하지 말 것"
+        return if (svc.tapAt(sx, sy)) "탭(좌표): 「$label」 화면 (${sx.toInt()}, ${sy.toInt()})" else "실패: 좌표 탭이 안 됐다(화면 밖이거나 제스처 실패)"
+    }
+
     /** 손가락 방향 밀기. 항목을 주면 그 항목의 폭·높이 안에서, 가장자리면 화면 끝에서 시작한다 */
     private fun swipeTool(dir: String, index: Int, fromEdge: Boolean): String {
         val dm = svc.resources.displayMetrics
@@ -1612,6 +1806,7 @@ class Agent(
             ?: apps.filter { Knowledge.norm(it.second).contains(q) }.minByOrNull { it.second.length }
             ?: apps.firstOrNull { it.first.activityInfo.packageName.contains(q) }
         if (hit == null) {
+            if (failedAppNames.isEmpty()) failedFromPkg = snap?.pkg
             failedAppNames += name
             return "앱 '$name' 을 못 찾음 — 「설치된 앱」 목록의 표기로 다시 부르거나 list_apps 로 확인할 것"
         }
@@ -1757,10 +1952,13 @@ class Agent(
                                 return@run "실패: 답장할 원문을 못 읽음 — " + failText(r) }
                             r.data
                         }
-                        "event_delete" -> {
-                            // 이번 실행에서 agenda 로 본 일정만 지운다 — 새 턴에 세션 기록의 id 로 바로 부르면 확인 창에 제목·시각이 빠졌다(계약 §0-2, 리뷰 runtime#2)
+                        "event_delete", "event_update" -> {
+                            // 이번 실행에서 agenda 로 본 일정만 지우거나 고친다 — 새 턴에 세션 기록의 id 로 바로 부르면 확인 창에 제목·시각이 빠졌다(계약 §0-2, 리뷰 runtime#2)
                             val ev = seenEvents[args.optString("event_id").trim()]
                                 ?: return@run "실패: 이번 실행에서 조회하지 않은 일정이라 확인 창에 제목·시각을 보여 줄 수 없다 — 먼저 agenda 로 그 일정을 찾은 뒤 그 줄의 id=·cal= 로 다시 부를 것"
+                            // 메모는 통째로 바뀐다 — agenda 는 메모를 200자에서 자른다. 잘렸을 수 있는 메모를 바꾸면 뒷부분이 사라진다(사용자 2026-09-29 event_update)
+                            if (name == "event_update" && args.optString("note").isNotBlank() && ev.optString("note").length >= 190)
+                                return@run "실패: 이 일정의 기존 메모가 길어(조회 결과가 잘림) 메모를 통째로 바꾸면 뒷부분이 사라진다 — 메모는 건드리지 말고 링크는 url, 장소는 location 으로 넣을 것"
                             // 확인 창에 보이는 일정의 캘린더로 보낸다 — 보여 준 것 = 보내는 것(리뷰 safety#8)
                             ev.optString("calendarId").trim().takeIf { it.isNotEmpty() && it != "null" }?.let { args.put("calendar_id", it) }
                             ev

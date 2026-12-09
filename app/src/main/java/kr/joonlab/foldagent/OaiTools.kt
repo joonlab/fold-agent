@@ -24,7 +24,9 @@ import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 직접 도구 — 폰이 LLM 주소(Prefs.base) `/v1/responses` 에 `Prefs.oaiToolModel`(기본 gpt-5.5)로 바로 부른다.
+ * 직접 도구 — 폰이 직접 도구 주소(Prefs.oaiToolBase, 비우면 LLM 주소) `/v1/responses` 에
+ * `Prefs.oaiToolModel`(기본 gpt-6.1-sol)로 부른다. 빌트인 툴을 지우는 프록시를 거치면 검색·그림이 조용히 안 돈다(2026-11-04) —
+ * 그런 환경이면 빌트인 툴을 살려 두는 주소를 foldagent.oaiToolBase 로 따로 준다.
  * 계약 docs/server-contract/CONTRACT.md §1-1 · §1-3.
  *
  * 스키마(TOOLS·NAMES)·PROMPT·summarize·status 는 P0, 실행(exec)·SSE·첨부는 W-P1.
@@ -221,7 +223,7 @@ object OaiTools {
     }
 
     /**
-     * POST `<Prefs.base>/responses`(stream) 를 끝까지 읽는다. 정지·전체 시간초과는 감시 스레드가 200ms 마다 보고 연결을 끊는다
+     * POST `<Prefs.oaiToolBase>/responses`(stream) 를 끝까지 읽는다. 정지·전체 시간초과는 감시 스레드가 200ms 마다 보고 연결을 끊는다
      * (막힌 읽기는 cancelled 를 못 보므로). SSE 한 줄이 1MB 를 넘는다(image_generation_call.result) —
      * BufferedReader.readLine 은 줄 길이 제한이 없다(내부 버퍼를 키워 이어 붙인다).
      * 요청·응답 본문·키는 로그에 남기지 않는다(도구·HTTP 상태·ms·바이트만).
@@ -231,7 +233,7 @@ object OaiTools {
         val t0 = System.currentTimeMillis()
         val deadline = t0 + timeoutMs
         val conn = try {
-            URL(Prefs.base(svc).trim().trimEnd('/') + "/responses").openConnection() as HttpURLConnection
+            URL(Prefs.oaiToolBase(svc).trim().trimEnd('/') + "/responses").openConnection() as HttpURLConnection
         } catch (e: Exception) {
             out.error = "주소가 잘못됨(${e.javaClass.simpleName}) — 설정의 서버 주소 확인"; return out
         }

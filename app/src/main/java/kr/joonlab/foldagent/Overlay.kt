@@ -722,7 +722,8 @@ class Overlay(private val svc: AgentService) {
 
     companion object {
         /** 표시용 카운트다운 기본값. 판정 시한은 AgentService.confirm 의 latch.await 가 정본 — 둘이 어긋나도 판정은 그쪽 */
-        const val CONFIRM_MS = 40_000L
+        /** 사용자 결정 2026-10-01: 40초는 카드를 네 번 놓쳤다 → 90초(무응답 = 거부는 그대로) */
+        const val CONFIRM_MS = 90_000L
         private const val PENDING_TEXT = "✋ 지금 동작만 마치고 넘겨드릴게요…"
         private const val PAUSED_TEXT = "⏸ 내 차례 — 화면을 직접 조작하거나 💬 말해 주세요. 끝나면 ▶ 이어서"
     }

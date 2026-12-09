@@ -58,6 +58,8 @@ class Hitl(val id: String) {
             if (ev.kind == "scroll" && last.kind == "scroll") return
             if (ev.kind == "screen" && last.kind == "screen" && last.label == ev.label) return
         }
+        // 시스템 UI 의 이름 없는 창 전환(패널·말하기 창이 뜰 때 알림창 쪽 창 변화)은 사람 조작이 아니다 — 실사용 요약마다 첫 줄을 차지했다(2026-09-29)
+        if (ev.kind == "screen" && ev.label.isBlank() && ev.pkg == "com.android.systemui") return
         // 빈 이름 화면 전환(팝업·토스트)은 앞 줄이 같은 앱이면 버린다 — 요약이 「→ 설정」 반복으로 차지 않게
         if (ev.kind == "screen" && ev.label.isBlank() && last?.pkg == ev.pkg) return
         events += ev

@@ -283,6 +283,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         current = this
+        // 실행 중에 사용자가 방을 열었다 — 에이전트가 화면 도구 직전에 기다린다(앱에서 막 보낸 요청은 onResume 뒤에 시작되니 해당 없음)
+        // 시작한 지 2초 안이면 이 화면을 열며 시킨 실행(시험 명령·「▶ 이어서 하기」 알림)이다 — 방을 보러 온 게 아니다(2026-09-30: 120초 헛기다림)
+        AgentService.instance?.let { if (it.busy && System.currentTimeMillis() - it.startedAt > 2000) it.roomViewing = true }
         kr.joonlab.foldagent.jobs.RemoteAsk.resumePending(this)
         st.poll()
         AgentService.instance?.listeners?.addIfAbsent(listener)
@@ -320,6 +323,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        AgentService.instance?.roomViewing = false
         if (current === this) current = null
         // 작업 중에 채팅을 떠나면 패널(■ 정지)·빛을 곧바로 — 다음 상태 갱신까지 정지 버튼이 없던 틈(리뷰 M2)
         AgentService.instance?.let { if (it.busy) it.onChatLeft() }
