@@ -76,6 +76,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 예전 버전이 평문으로 둔 LLM 키·홈 서버 토큰을 Keystore 암호문으로 옮긴다(이미 옮겼으면 할 일 없음)
+        Thread({ runCatching { Prefs.migrateSecrets(applicationContext) } }, "secret-migrate").start()
         Records.init(this)
         enableEdgeToEdge()
         Records.store.addListener(st.recordListener)
@@ -122,7 +124,10 @@ class MainActivity : ComponentActivity() {
                     if (Prefs.assistantBaseOk(ab, tailnetOnly = true)) { Prefs.setAssistantBase(this, ab); Log.i(TAG, "비서 주소 저장됨: ${Prefs.assistantBase(this)}") }
                     else Log.w(TAG, "비서 주소 거부: https + 믿는 호스트만 받는다(TRUSTED_HOST_SUFFIX)")
                 }
-                if (tok != null) { Prefs.setAssistantToken(this, tok); Log.i(TAG, "토큰 저장됨(${kr.joonlab.foldagent.ui.tokenTail(Prefs.assistantToken(this))})") }
+                if (tok != null) {
+                    if (Prefs.setAssistantToken(this, tok)) Log.i(TAG, "토큰 저장됨(${kr.joonlab.foldagent.ui.tokenTail(Prefs.assistantToken(this))})")
+                    else Log.w(TAG, "토큰 저장 실패: Keystore 암호화 실패")
+                }
                 if (check) {
                     val b = Prefs.assistantBase(this); val t = Prefs.assistantToken(this)
                     if (t.isBlank()) Log.i(TAG, "assistantHealth 실패: 토큰 없음")

@@ -23,6 +23,27 @@ object Prefs {
 
     private fun sp(c: Context) = c.getSharedPreferences("agent", Context.MODE_PRIVATE)
 
+    // ---- 비밀 설정(LLM API 키·홈 서버 토큰) — SecretStore 로 Keystore 암호문만 저장한다
+    private const val K_API_KEY = "key"
+    private const val K_ASSISTANT_TOKEN = "assistantToken"
+    @Volatile private var secrets: SecretStore? = null
+    private fun secrets(c: Context): SecretStore = secrets ?: synchronized(this) {
+        secrets ?: run {
+            val p = sp(c.applicationContext)
+            val kv = object : SecretStore.KV {
+                override fun get(name: String) = p.getString(name, null)
+                override fun put(name: String, value: String) { p.edit().putString(name, value).commit() }
+                override fun remove(name: String) { p.edit().remove(name).commit() }
+            }
+            SecretStore(kv, KeystoreBox()).also { secrets = it }
+        }
+    }
+    /** 예전 버전이 평문으로 둔 키·토큰을 암호문으로 옮긴다. 앱을 열 때 한 번 부른다(읽을 때도 옮긴다) */
+    fun migrateSecrets(c: Context) {
+        val s = secrets(c)
+        listOf(K_API_KEY, K_ASSISTANT_TOKEN).forEach { s.migrate(it) }
+    }
+
     fun base(c: Context) = sp(c).getString("base", DEFAULT_BASE)!!
     fun model(c: Context): String {
         // 한 번만: 예전 기본값(gpt-5.5·gpt-5.6-luna)으로 저장돼 있으면 새 기본값으로 옮긴다
@@ -48,7 +69,7 @@ object Prefs {
     fun oaiToolBase(c: Context): String =
         sp(c).getString("oaiToolBase", DEFAULT_OAI_TOOL_BASE)!!.ifBlank { DEFAULT_OAI_TOOL_BASE }.ifBlank { base(c) }
     fun setOaiToolModel(c: Context, v: String) = sp(c).edit().putString("oaiToolModel", v.trim()).apply()
-    fun apiKey(c: Context) = sp(c).getString("key", "")!!
+    fun apiKey(c: Context): String = secrets(c).get(K_API_KEY)
     /** 앱을 열면 바로 듣기 — 기본 끔(사용자 2026-09-28). 설정 「열자마자 듣기」로 켤 수 있다 */
     fun autoListen(c: Context) = sp(c).getBoolean("autoListen", false)
     /** 답변·확인 안내를 음성(TTS)으로 읽을지 */
@@ -135,16 +156,18 @@ object Prefs {
         return !fixed.isNullOrBlank() && host == fixed
     }
 
-    fun assistantToken(c: Context) = sp(c).getString("assistantToken", "")!!
-    fun setAssistantToken(c: Context, v: String) = sp(c).edit().putString("assistantToken", v.trim()).apply()
+    fun assistantToken(c: Context): String = secrets(c).get(K_ASSISTANT_TOKEN)
+    /** 암호화에 실패하면 저장하지 않고 false */
+    fun setAssistantToken(c: Context, v: String): Boolean = secrets(c).set(K_ASSISTANT_TOKEN, v)
 
-    fun save(c: Context, base: String, model: String, key: String, autoListen: Boolean, speak: Boolean) {
+    /** 키 암호화에 실패하면 키만 저장하지 않고 false(나머지 설정은 저장한다) */
+    fun save(c: Context, base: String, model: String, key: String, autoListen: Boolean, speak: Boolean): Boolean {
         sp(c).edit()
             .putString("base", base.trim().trimEnd('/').ifEmpty { DEFAULT_BASE })
             .putString("model", model.trim().ifEmpty { DEFAULT_MODEL })
-            .putString("key", key.trim())
             .putBoolean("autoListen", autoListen)
             .putBoolean("speak", speak)
             .apply()
+        return secrets(c).set(K_API_KEY, key)
     }
 }
