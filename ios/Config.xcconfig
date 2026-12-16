@@ -1,0 +1,17 @@
+// 폴드 에이전트 iOS 공통 빌드 설정(project.yml 과 Probe/project.yml 이 Debug·Release 에 붙인다).
+// 개인 값(Apple 개발 팀 ID, 내 서버 주소 등)은 이 파일이 아니라 ios/Local.xcconfig 에 적는다.
+// Local.xcconfig 는 .gitignore 에 있어 저장소에 올라가지 않는다. 없으면 아래 기본값으로 그대로 빌드된다.
+// 토큰·API 키는 여기에도 Local.xcconfig 에도 넣지 않는다. 앱 설정 화면에서 넣는다(키체인에 저장).
+
+// 자기 Apple 개발 팀 ID(10자). 비우면 Xcode 에서 고르거나 서명 없이(CODE_SIGNING_ALLOWED=NO) 빌드한다
+DEVELOPMENT_TEAM =
+
+// 빌드할 때 Info.plist 로 들어가는 값. 비우면 기본값(ios/README.md «설정» 표)
+FOLDAGENT_LLM_BASE =
+FOLDAGENT_ASSISTANT_BASE =
+FOLDAGENT_OAI_TOOL_BASE =
+FOLDAGENT_MAIL_FROM =
+FOLDAGENT_MAIL_SELF =
+
+// 개인 값. 파일이 없으면 건너뛴다(#include? 는 선택 포함)
+#include? "Local.xcconfig"

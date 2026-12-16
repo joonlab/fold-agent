@@ -1,0 +1,7 @@
+// 이 파일을 ios/Local.xcconfig 로 복사해 필요한 줄만 채운다. Local.xcconfig 는 git 에 올라가지 않는다.
+// 토큰·API 키는 적지 않는다(앱 설정 화면에서 넣는다).
+
+DEVELOPMENT_TEAM = XXXXXXXXXX
+
+// FOLDAGENT_LLM_BASE = https:/$()/api.openai.com/v1
+// FOLDAGENT_ASSISTANT_BASE = https:/$()/<home-server-host>/api/phone

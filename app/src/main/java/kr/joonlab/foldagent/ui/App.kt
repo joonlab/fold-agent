@@ -265,6 +265,7 @@ private fun TableStatus(st: AppState, act: AppActions) {
                 !st.svcOn -> "접근성 서비스가 꺼져 있어요"
                 st.confirming -> "확인을 기다려요 — 화면 위 패널에서 실행/취소"
                 st.busy && st.hitl == "paused" -> HITL_PAUSED_TEXT
+                st.busy && st.roomWait -> ROOM_WAIT_TEXT
                 st.busy -> Plain.of(st.lastStatus.ifBlank { "작업 중" }) + if (st.startedAt > 0) " · ${st.stepCount}단계 · ${Fmt.dur(st.now - st.startedAt)}" else ""
                 else -> "준비됨 · ${Prefs.model(ctx)}"
             }, color = C.text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))

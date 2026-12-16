@@ -1,0 +1,7 @@
+build/
+*.xcodeproj/
+Probe/build/
+_data/
+
+# 개인 빌드 설정(팀 ID·주소) — Config.xcconfig 가 있으면 읽는다
+Local.xcconfig

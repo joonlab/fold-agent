@@ -7,10 +7,10 @@
 
 ## 0. 안전 원칙
 
-1. **쓰기 동작은 폰이 도구 종류만 보고 무조건 확인 창을 띄운다.** 모델이 확인을 건너뛸 인자는 없다. 40초 무응답은 거부.
+1. **쓰기 동작은 폰이 도구 종류만 보고 무조건 확인 창을 띄운다.** 모델이 확인을 건너뛸 인자는 없다. 90초 무응답은 거부.
 2. **확인 창에는 사람이 판단할 것을 전부 넣는다.** 메일이면 받는 사람 전부·제목·본문 앞부분, 일정이면 제목·시작·끝, 명령이면 실행할 원문.
 3. **판정은 서버가 결정적으로 한다.** 스킬 실행·MCP 호출·Claude Code 의 도구 사용은 서버의 정책 파일이 `auto`(바로 실행) · `confirm`(폰 확인) · `paid`(폰 확인 + 예상 비용) · `deny`(항상 차단)로 가른다. 발송·게시·공유·삭제 계열은 승인으로도 풀리지 않는다.
-4. **보여 준 것 = 실행하는 것.** 확인이 필요하면 서버가 정규화한 요청의 해시(`confirmToken`)를 같이 준다. 폰은 승인하면 같은 요청에 `confirmId`(UUID)와 `confirmToken` 을 붙여 다시 보내고, 서버는 해시를 다시 계산해 다르면 거부한다.
+4. **확인 창에 보인 요청만 실행한다.** 확인이 필요하면 서버가 정규화한 요청의 해시(`confirmToken`)를 같이 준다. 폰은 승인하면 같은 요청에 `confirmId`(UUID)와 `confirmToken` 을 붙여 다시 보내고, 서버는 해시를 다시 계산해 다르면 거부한다.
 5. **셸을 쓰지 않는다.** `run` 은 argv 배열만 받고 서버는 셸을 거치지 않고 실행한다. 파이프·리다이렉트·`;`·`&&` 는 없다.
 6. **멱등.** 같은 `confirmId` 는 두 번 실행하지 않는다(서버가 24시간 기억하고 두 번째엔 첫 결과를 `replay:true` 로 돌려준다). 폰은 쓰기 요청을 재시도하지 않는다. 연결이 끊기면 「결과 불명」으로 알리고 다시 보내지 않는다.
 7. **토큰·키는 로그에 남기지 않는다.** 서버 로그는 op·상태·ms 정도만. 폰도 trace·기록에 토큰을 쓰지 않는다.
@@ -33,7 +33,7 @@
 
 실패 코드: `auth`(401) · `bad_op`(400, 허용 목록 밖) · `bad_args`(400) · `need_confirm`(400) · `not_allowed`(403, 차단·시험 제한) · `not_found`(404) · `timeout`(504) · `exec_failed`(502) · `not_configured`(503). 폰은 이 밖에 `cancelled`(사용자가 멈춤) · `unreachable`(연결 실패)을 스스로 붙인다.
 
-요청 한도(제 구현 기준): 본문 64KB, op 별 시간초과 15~90초, 동기 실행 동시 3개.
+요청 한도(제 구현 기준): 본문 64KB(첨부를 실은 `mail_send` 는 400KB), op 별 시간초과 15~90초, 동기 실행 동시 3개.
 
 ## 3. op — 비서 도구
 
@@ -49,10 +49,12 @@
 | `memory_add` ✍ | `memory_add` | `title`·`body`·`tags`? | `{slug, title}` |
 | `event_create` ✍ | `event_create` | `title`·`start`·`end`(ISO 8601)·`all_day`?·`note`? | `{id, calendarId}` |
 | `event_delete` ✍ | `event_delete` | `event_id`·`calendar_id` | `{deleted:true}` |
-| `mail_send` ✍ | `mail_send` | `to`(1~5개)·`subject`·`body`·`cc`? | `{id}` |
+| `event_update` ✍ | `event_update` | `event_id`·`calendar_id` + 바꿀 칸만: `title`·`start`·`end`·`all_day`·`location`·`url`·`note`(통째로 바뀜) | `{updated:true, id, calendarId}` |
+| `mail_send` ✍ | `mail_send` | `to`(1~5개)·`subject`·`body`·`cc`?·`attachments`?(`[{name, content}]`, .md·.txt·.csv, 3개·합계 300KB) | `{id}` |
 | `mail_reply` ✍ | `mail_reply` | `id`·`body` | `{id, to, subject}` — 원문 스레드로 이어진다 |
 
 - **시험 제한**: 서버 환경변수로 받는 사람을 허용 목록으로 묶을 수 있다(어기면 `403 not_allowed`). `health` 의 `mailTestOnly` 로 폰에 보인다. 저는 지금도 이 제한을 켜 둔 채 씁니다.
+- `event_update` 는 바꿀 칸이 하나도 없으면 `bad_args`. 폰은 이번 실행에서 `agenda` 로 본 일정만 고치고, 조회 메모가 잘렸으면(190자 이상) 메모 교체를 거부한다.
 - 앱 확인 창의 「보내는 주소」 표시는 빌드 설정 `foldagent.mailFrom` 으로 맞춘다(서버가 실제로 쓰는 주소와 같게).
 
 ## 4. op — 스킬·실행·MCP
@@ -111,7 +113,7 @@
 }
 ```
 
-폰은 모르는 state 를 running 처럼 다룬다. 끝난 job 의 결과는 폰이 한 번 더 요약해(`JobSummary`) 맡긴 대화방에 붙이고, 모델이 `then`(끝나면 이어서 할 일)을 남겼으면 화면을 쓰지 않는 실행으로 이어 간다(사슬은 3번까지 자동).
+폰은 모르는 state 를 running 처럼 다룬다. 끝난 job 의 결과는 폰이 한 번 더 요약해(`JobSummary`) 맡긴 대화방에 붙이고, 모델이 `then`(끝나면 이어서 할 일)을 남겼으면 화면을 쓰지 않는 실행으로 이어 간다(자동 이어가기는 연달아 3번까지).
 
 ## 7. 목 서버로 확인하기
 

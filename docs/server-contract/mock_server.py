@@ -32,7 +32,7 @@ READ_OPS = {
     "memory_search", "memory_get", "skill_search", "skill_view", "mcp_tools",
     "job_status",
 }
-WRITE_OPS = {"memory_add", "event_create", "event_delete", "mail_send", "mail_reply"}
+WRITE_OPS = {"memory_add", "event_create", "event_update", "event_delete", "mail_send", "mail_reply"}
 GATED_BY_POLICY = {"run", "mcp_call"}          # 서버가 need_confirm 으로 확인을 요구할 수 있는 op
 OTHER_OPS = {"code_run", "job_cancel", "claude_task", "job_answer"}
 ALL_OPS = READ_OPS | WRITE_OPS | GATED_BY_POLICY | OTHER_OPS
@@ -102,6 +102,31 @@ SKILLS = [
 ]
 
 
+def check_write_args(op, args):
+    """쓰기 op 인자 검사(계약 §3). 틀리면 이유 문자열, 맞으면 None."""
+    if op == "event_update":
+        if not args.get("event_id") or not args.get("calendar_id"):
+            return "event_id·calendar_id 가 필요하다"
+        if not any(args.get(k) not in (None, "") for k in ("title", "start", "end", "all_day", "location", "url", "note")):
+            return "바꿀 칸이 하나도 없다"
+        url = args.get("url") or ""
+        if url and not (url.startswith("http://") or url.startswith("https://")):
+            return "url 은 http(s) 주소"
+    if op == "mail_send":
+        atts = args.get("attachments") or []
+        if not isinstance(atts, list) or len(atts) > 3:
+            return "첨부는 3개까지"
+        total = 0
+        for a in atts:
+            name = str((a or {}).get("name", "")); content = str((a or {}).get("content", ""))
+            if not name.lower().endswith((".md", ".txt", ".csv")) or len(name) > 80 or any(c in name for c in '\\/:*?"<>|'):
+                return "첨부 이름은 .md·.txt·.csv, 80자 이내, 경로 문자 없이"
+            total += len(content.encode())
+        if total > 300_000:
+            return "첨부 합계 300KB 초과"
+    return None
+
+
 def run_op(op, args, confirm_id, token_in):
     if op == "agenda":
         return ok(fake_agenda(args))
@@ -119,6 +144,9 @@ def run_op(op, args, confirm_id, token_in):
         return ok({"slug": args.get("ref", "grocery"), "title": "장보기 규칙", "body": "우유는 저지방으로"})
 
     if op in WRITE_OPS:
+        bad = check_write_args(op, args)
+        if bad:
+            return fail(400, "bad_args", bad)
         if not confirm_id:
             return fail(400, "need_confirm", "쓰기 op 는 confirmId 가 필요하다")
         with LOCK:
@@ -128,6 +156,7 @@ def run_op(op, args, confirm_id, token_in):
         data = {
             "memory_add": {"slug": "note-" + uuid.uuid4().hex[:6], "title": args.get("title", "")},
             "event_create": {"id": "ev_" + uuid.uuid4().hex[:6], "calendarId": "cal_home"},
+            "event_update": {"updated": True, "id": args.get("event_id", ""), "calendarId": args.get("calendar_id", "")},
             "event_delete": {"deleted": True},
             "mail_send": {"id": "mail_" + uuid.uuid4().hex[:8]},
             "mail_reply": {"id": "mail_" + uuid.uuid4().hex[:8], "to": "minji@example.com", "subject": "Re: 회의 메모 공유"},
@@ -341,13 +370,16 @@ class Handler(BaseHTTPRequestHandler):
             UPLOADS[fid] = {"name": safe, "mime": self.headers.get("Content-Type", "application/octet-stream"), "size": len(data)}
             return self._send(*ok({"fileId": fid, **UPLOADS[fid]}))
         if p == "/exec":
-            if n > 64 * 1024:
-                return self._send(*fail(400, "bad_args", "본문 64KB 초과"))
+            # 본문 64KB. 첨부(합계 300KB)를 실은 mail_send 만 400KB 까지 받는다(계약 §2 요청 한도)
+            if n > 400 * 1024:
+                return self._send(*fail(400, "bad_args", "본문 400KB 초과"))
             try:
                 body = json.loads(self.rfile.read(n) or b"{}")
             except ValueError:
                 return self._send(*fail(400, "bad_args", "JSON 이 아니다"))
             op = body.get("op", "")
+            if n > 64 * 1024 and op != "mail_send":
+                return self._send(*fail(400, "bad_args", "본문 64KB 초과"))
             if op not in ALL_OPS:
                 return self._send(*fail(400, "bad_op", f"허용 목록에 없는 op: {op}"))
             status, obj = run_op(op, body.get("args") or {}, body.get("confirmId"), body.get("confirmToken"))
