@@ -154,7 +154,19 @@ cp config.example.properties local.properties     # sdk.dir 과 필요한 줄만
 | `foldagent.mailFrom` | (비어 있음) | 메일 확인 창에 보일 발신 주소 |
 | `foldagent.mailSelf` | (비어 있음) | 받는 사람 없이 「내 메일로 보내 줘」라고 했을 때 보낼 본인 주소. 비우면 에이전트가 주소를 되묻는다 |
 
-기본 모델 이름은 제가 쓴 OpenAI 호환 프록시 기준입니다. 쓰는 엔드포인트에 맞게 바꾸세요.
+### 모델 이름 바꾸기
+
+기본 모델 이름(`gpt-5.6-sol`, `gpt-6.1-sol` 등)은 제가 쓰는 OpenAI 호환 프록시가 받는 이름입니다. OpenAI 호환 엔드포인트(`/v1/chat/completions`·`/v1/responses`)라면 어느 것이든 쓸 수 있으니, 그 엔드포인트가 받는 모델 이름으로 바꿔 쓰세요. 바꾸는 곳은 다음과 같습니다.
+
+- 빌드 전: 루트 `local.properties` 의 `foldagent.model`, `foldagent.replanModel`, `foldagent.replanFallback`, `foldagent.oaiToolModel`. 같은 이름의 gradle 속성이나 환경변수(`FOLDAGENT_MODEL` 등)로 줘도 됩니다.
+- 설치 뒤: 앱 설정 화면의 **모델** 칸(화면 조작 루프 모델)과 **엔드포인트** 칸. 재계획·직접 도구 모델은 빌드 설정으로만 바꿉니다.
+- iPad 판: 앱 설정 화면의 **모델** 칸. 기본값은 `ios/FoldAgent/Contract/Contract.swift` 의 `Prefs.DEFAULT_*` 에 있습니다.
+
+화면 조작·재계획 모델은 도구 호출(function calling)을 지원해야 합니다. 직접 도구 모델은 `/v1/responses` 의 `web_search`·`image_generation` 도구를 받아야 합니다.
+
+### iPad 판 서명(팀 ID)
+
+Apple 개발 팀 ID 는 저장소에 넣지 않습니다. `ios/Local.xcconfig` 를 만들어 `DEVELOPMENT_TEAM = XXXXXXXXXX` 한 줄을 적으세요(`ios/Local.xcconfig.example` 참고). 이 파일은 `.gitignore` 에 있습니다. `ios/project.yml` 이 붙이는 `ios/Config.xcconfig` 가 이 파일을 선택 포함(`#include?`)하므로, 파일이 없어도 빌드는 그대로 됩니다. 내 서버 주소 같은 다른 개인 빌드 값(`FOLDAGENT_*`)도 같은 파일에 적습니다. 자세한 것은 [`ios/README.md`](ios/README.md).
 
 ## 보안 모델
 
@@ -206,7 +218,7 @@ cp config.example.properties local.properties     # sdk.dir 과 필요한 줄만
 
 `app/src/test/.../IntentSecurityTest.kt` 가 소스와 매니페스트를 읽어 이 규칙을 검사합니다. MainActivity 가 읽는 extra 가 시험용이나 릴리스용 목록에 없는 경우, `run(` 호출이 `BuildConfig.DEBUG` 나 `IntentGuard` 확인 없이 불리는 경우, 보호 대상 extra 를 표 없이 보내는 경우, 허용 목록 밖의 컴포넌트가 exported 인 경우, 키 파일이 백업 제외 목록에 없는 경우에 실패합니다.
 
-문제를 찾으면 공개 이슈 대신 저장소 소유자에게 비공개로 알려 주세요.
+보안 문제는 GitHub 저장소의 Security 탭 → Report a vulnerability(비공개 제보)로 알려 주세요.
 
 ## 알려진 한계
 
