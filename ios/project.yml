@@ -3,21 +3,19 @@ options:
   bundleIdPrefix: kr.joonlab
   deploymentTarget:
     iOS: "17.0"
+# 팀 ID·서버 주소 같은 개인 값은 Config.xcconfig 가 선택 포함하는 Local.xcconfig(gitignore)에 적는다(README «설정»).
+# 여기 settings 에 같은 키를 쓰면 xcconfig 값을 덮어쓰므로 DEVELOPMENT_TEAM·FOLDAGENT_* 는 두지 않는다.
+configFiles:
+  Debug: Config.xcconfig
+  Release: Config.xcconfig
 settings:
   base:
-    DEVELOPMENT_TEAM: ""   # 자기 Apple 개발 팀 ID 를 넣는다(예: ABCDE12345). 비우면 Xcode 에서 고른다
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "0.1"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: minimal
     TARGETED_DEVICE_FAMILY: "1,2"
-    # ── 개인 설정(빌드할 때 Info.plist 로 들어간다). 토큰·API 키는 넣지 않는다 — 앱 설정 화면에서 입력(키체인)
-    FOLDAGENT_LLM_BASE: ""          # OpenAI 호환 /v1 주소. 비우면 https://api.openai.com/v1
-    FOLDAGENT_ASSISTANT_BASE: ""    # 홈 서버 /api/phone 주소(docs/server-contract/CONTRACT.md). 비우면 비서·스킬·위임 도구 「설정 없음」
-    FOLDAGENT_OAI_TOOL_BASE: ""     # 직접 도구 주소. 비우면 LLM 주소
-    FOLDAGENT_MAIL_FROM: ""         # 메일 확인 창에 보일 발신 주소
-    FOLDAGENT_MAIL_SELF: ""         # 「내 메일로 보내 줘」의 받는 주소. 비우면 되묻는다
 targets:
   FoldAgent:
     type: application
