@@ -91,9 +91,9 @@ fun SettingsPane(st: AppState, showBack: Boolean, modifier: Modifier = Modifier)
     var aTokenSaved by remember { mutableStateOf(tokenTail(Prefs.assistantToken(ctx))) }
     var aHealth by remember { mutableStateOf<Pair<Boolean, String>?>(null) }   // (ok, 문구)
     var aChecking by remember { mutableStateOf(false) }
-    // 켜고 끄기는 누르는 즉시 저장 — 모델 칸은 편집 중일 수 있으니 저장된 값으로(Prefs.save 가 다섯 값을 한꺼번에 쓴다)
+    // 켜고 끄기는 누르는 즉시 저장. 모델·키 칸은 편집 중일 수 있고, 키를 다시 쓰면 복호화 실패 때 암호문이 지워지므로 두 값만 쓴다
     fun saveSpeech(a: Boolean, s: Boolean) {
-        Prefs.save(ctx, Prefs.base(ctx), Prefs.model(ctx), Prefs.apiKey(ctx), a, s)
+        Prefs.setSpeech(ctx, a, s)
         if (!s) AgentService.instance?.stopSpeaking()
     }
 

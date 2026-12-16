@@ -160,6 +160,11 @@ object Prefs {
     /** 암호화에 실패하면 저장하지 않고 false */
     fun setAssistantToken(c: Context, v: String): Boolean = secrets(c).set(K_ASSISTANT_TOKEN, v)
 
+    /** 듣기·읽기 켜고 끄기만 저장한다. 키는 건드리지 않는다(복호화가 잠깐 실패해 빈 값이 와도 암호문을 지우지 않게) */
+    fun setSpeech(c: Context, autoListen: Boolean, speak: Boolean) {
+        sp(c).edit().putBoolean("autoListen", autoListen).putBoolean("speak", speak).apply()
+    }
+
     /** 키 암호화에 실패하면 키만 저장하지 않고 false(나머지 설정은 저장한다) */
     fun save(c: Context, base: String, model: String, key: String, autoListen: Boolean, speak: Boolean): Boolean {
         sp(c).edit()

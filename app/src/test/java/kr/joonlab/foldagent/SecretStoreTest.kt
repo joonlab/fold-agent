@@ -125,4 +125,13 @@ class SecretStoreTest {
         }
         assertTrue(src.contains("KeystoreBox()"))
     }
+
+    /** 소스 검사: 설정 화면의 켜고 끄기 저장이 키를 다시 쓰지 않는다(복호화 실패 때 빈 값으로 암호문을 지우는 일 방지) */
+    @Test fun speechToggleDoesNotRewriteKey() {
+        val rel = "java/kr/joonlab/foldagent/ui/Settings.kt"
+        val src = listOf(File("src/main/$rel"), File("app/src/main/$rel")).first { it.isFile }.readText()
+        val body = src.substringAfter("fun saveSpeech(").substringBefore("\n    }")
+        assertFalse("saveSpeech 가 Prefs.save 로 키를 다시 씀", body.contains("Prefs.save("))
+        assertFalse("saveSpeech 가 키를 읽음", body.contains("apiKey("))
+    }
 }
