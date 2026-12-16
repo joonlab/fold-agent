@@ -8,7 +8,7 @@ import java.util.Properties
 // 예시는 루트의 config.example.properties 참고. 토큰·API 키는 여기에 넣지 않는다(앱 설정 화면에서 입력).
 val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
+    if (f.exists()) f.reader(Charsets.UTF_8).use { load(it) }
 }
 fun cfg(key: String, env: String, default: String): String =
     (findProperty(key) as String?)?.takeIf { it.isNotBlank() }
