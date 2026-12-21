@@ -88,6 +88,8 @@ class AppState(private val ctx: Context) {
     var runningId by mutableStateOf<String?>(null)
     /** 사람 개입 — "" 에이전트가 하는 중 · "pending" 지금 동작을 마치는 중 · "paused" 사용자 차례(AgentService.hitl) */
     var hitl by mutableStateOf("")
+    /** 에이전트가 사용자가 방을 보는 동안 화면 도구를 기다리는 중 */
+    var roomWait by mutableStateOf(false)
     var now by mutableLongStateOf(System.currentTimeMillis())
     /**
      * 홈맥에 맡긴 작업 중 결과가 아직 안 붙은 것(jobs/JobStore 메모리 사본, 0.5초마다) — busy 와 별개다(맡긴 뒤 폰은 다음 요청을 받는다).
@@ -344,11 +346,19 @@ class AppState(private val ctx: Context) {
         startedAt = svc?.startedAt ?: 0L
         runningId = svc?.runningSessionId
         hitl = svc?.hitl?.let { if (it.acked) "paused" else "pending" } ?: ""
+        roomWait = svc?.roomWaiting == true
         val rj = kr.joonlab.foldagent.jobs.JobStore.pending
         if (rj != remoteJobs) remoteJobs = rj   // 같은 목록이면 다시 그리지 않는다(data class 비교)
+        if (b && svc != null) {
+            // 다른 입구(팝업·adb·알림)에서 시작된 작업이거나, 실행 중에 방을 새로 열었다 — 요청·첨부·지난 단계를 서비스에서 채운다.
+            // 옛 방식(첫 상태 문장 「🎙 「…」」에서 꺼내기)은 그 문장이 실행 첫 순간에만 있어 중간에 열면 말풍선이 비었다(사용자 2026-09-29)
+            if (liveRequest.isEmpty()) liveRequest = svc.runningTask
+            if (liveFiles.isEmpty()) liveFiles = kr.joonlab.foldagent.Uploads.parse(svc.runningMeta).map { u ->
+                kr.joonlab.foldagent.records.UserFile(u.optString("name"), u.optString("mime"), u.optLong("size", -1).takeIf { it >= 0 }, u.optString("fileId"))
+            }
+            syncSteps()
+        }
         if (b && !wasBusy) {
-            // 다른 입구(팝업·adb)에서 시작된 작업 — 요청 글은 첫 상태 문장 「🎙 「…」」에서 꺼낸다
-            if (liveRequest.isEmpty()) liveRequest = Regex("「(.*)」").find(lastStatus)?.groupValues?.get(1).orEmpty()
             reload()
         }
         if (!b && wasBusy) onFinished()
@@ -358,10 +368,18 @@ class AppState(private val ctx: Context) {
 
     fun onAgentEvent(kind: String, text: String) {
         when (kind) {
-            "step" -> liveSteps.add(text)
+            "step" -> syncSteps()
             "finish" -> onFinished()
             "tts" -> speaking = text == "1"
         }
+    }
+
+    /** 단계 목록은 서비스 기록이 정본 — 앱이 늦게 열렸거나 이벤트가 겹쳐도 같은 목록이 된다 */
+    private fun syncSteps() {
+        val log = AgentService.instance?.stepLog ?: return
+        if (log.size == liveSteps.size) return
+        val snap = log.toList()
+        liveSteps.clear(); liveSteps.addAll(snap)
     }
 
     private fun onFinished() {

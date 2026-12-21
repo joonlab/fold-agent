@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>kr.joonlab.foldagent.jobs</string>
+	</array>
+	<key>FoldAgentAssistantBase</key>
+	<string>$(FOLDAGENT_ASSISTANT_BASE)</string>
+	<key>FoldAgentLLMBase</key>
+	<string>$(FOLDAGENT_LLM_BASE)</string>
+	<key>FoldAgentMailFrom</key>
+	<string>$(FOLDAGENT_MAIL_FROM)</string>
+	<key>FoldAgentMailSelf</key>
+	<string>$(FOLDAGENT_MAIL_SELF)</string>
+	<key>FoldAgentOaiToolBase</key>
+	<string>$(FOLDAGENT_OAI_TOOL_BASE)</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>폴드 에이전트</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>kr.joonlab.foldagent</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>foldagent</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>길찾기 요청에서 현재 위치를 씁니다.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>말로 시키기 — 말한 요청을 글자로 바꾸려고 마이크를 씁니다.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>캡처·그린 그림을 사진 앱에 저장합니다.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>보낼 사진을 고릅니다.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>말로 시키기 — 말한 요청을 기기 안에서 글자로 바꿉니다.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Pretendard-Regular.otf</string>
+		<string>Pretendard-SemiBold.otf</string>
+	</array>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
+	<key>UIApplicationSupportsIndirectInputEvents</key>
+	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>fetch</string>
+		<string>processing</string>
+	</array>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string></string>
+	</dict>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+</dict>
+</plist>

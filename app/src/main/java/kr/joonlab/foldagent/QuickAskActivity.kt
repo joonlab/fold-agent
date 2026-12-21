@@ -242,6 +242,8 @@ class QuickAskActivity : Activity(), QuickAskView.Host {
         val id = i.getStringExtra(EXTRA_CHOOSE_REPLY)
         val q = i.getStringExtra(EXTRA_CHOOSE_QUESTION).orEmpty()
         i.removeExtra(EXTRA_CHOOSE_REPLY); i.removeExtra(EXTRA_CHOOSE_QUESTION)
+        // 서비스가 연 창(IntentGuard 표)만 받는다 — 다른 앱이 id 를 맞혀 답하기 창을 여는 일을 막는다
+        if (!IntentGuard.verify(this, i)) { Log.w(TAG, "빠른 입력: 답하기 인텐트에 표 없음 — 무시"); return false }
         if (id == null || AgentService.instance?.chooseReplyPending(id) != true) return false
         replyId = id
         Log.i(TAG, "빠른 입력: 답하기 모드 $id")

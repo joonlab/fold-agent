@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 이하 자동 백업 규칙(data_extraction_rules.xml 과 같은 내용) -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="agent.xml" />
+    <exclude domain="sharedpref" path="intent_guard.xml" />
+</full-backup-content>

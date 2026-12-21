@@ -30,6 +30,8 @@ class AgentService : AccessibilityService() {
         const val CHOSE_REPLY = -2
         /** 「직접 답하기」 창을 연 뒤 답을 기다리는 시한 — 선택 카드 시한과 따로(말하거나 쓰는 데 10초는 짧다) */
         const val REPLY_WAIT_MS = 60_000L
+        /** 사용자가 실행 중에 대화방을 열어 둔 채일 때 화면 도구를 기다리는 상한 */
+        const val ROOM_WAIT_MS = 120_000L
         private const val TAG = "FoldAgent"
         @Volatile var instance: AgentService? = null
             private set
@@ -113,6 +115,15 @@ class AgentService : AccessibilityService() {
     /** 이번 작업의 단계 수(emit("step") 횟수) */
     @Volatile var stepCount: Int = 0
         private set
+    /**
+     * 지금 실행의 요청 원문·메타(올린 파일)·단계 기록 — 빠른 입력·adb·알림처럼 앱 밖에서 시작된 실행을 대화방이 중간에 열어도
+     * 요청 말풍선과 지난 단계를 그대로 보이게(사용자 2026-09-29: 팝업 요청 뒤 방에 들어가면 진행 줄만 보이고 요청은 끝나야 보였다)
+     */
+    @Volatile var runningTask: String = ""
+        private set
+    @Volatile var runningMeta: JSONObject = JSONObject()
+        private set
+    val stepLog = java.util.concurrent.CopyOnWriteArrayList<String>()
     /** 이번 작업 시작 시각(System.currentTimeMillis), 유휴면 0 */
     @Volatile var startedAt: Long = 0L
         private set
@@ -134,6 +145,7 @@ class AgentService : AccessibilityService() {
         running = agent
         lastStatus = ""   // 확인 창 맥락이 지난 실행의 문장을 쓰지 않게
         runningSessionId = session.id
+        runningTask = task; runningMeta = meta; stepLog.clear()
         // 새 작업은 패널 기본 자리에서(사용자 2026-09-28: 옮긴 자리는 그 작업 동안만) · 패널을 누르면 이 방으로
         main.post { overlay?.newTask(session.id) }
         stepCount = 0; startedAt = System.currentTimeMillis()
@@ -148,6 +160,7 @@ class AgentService : AccessibilityService() {
                 hitl?.let { hitlEnd(it) }   // 멈춘 채 예외로 끝나도 기록 이벤트·패널을 되돌린다
                 running = null
                 runningSessionId = null
+                runningTask = ""; runningMeta = JSONObject(); stepLog.clear()
                 kr.joonlab.foldagent.jobs.JobWatcher.kick()   // 이 실행이 끝나길 기다리던 맡긴 일 결과를 바로 붙이게
                 startedAt = 0L
                 main.post {
@@ -258,7 +271,7 @@ class AgentService : AccessibilityService() {
         val h = hitl ?: return
         if (!h.acked || h.resumed) return
         runCatching {
-            startActivity(Intent(this, QuickAskActivity::class.java)
+            startActivity(IntentGuard.sign(this, Intent(this, QuickAskActivity::class.java))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(QuickAskActivity.EXTRA_CHOOSE_REPLY, h.id)
                 .putExtra(QuickAskActivity.EXTRA_CHOOSE_QUESTION, "에이전트에게 알려 줄 말"))
@@ -278,7 +291,7 @@ class AgentService : AccessibilityService() {
     // ---- 채팅 화면 연결: 진행 단계·끝을 화면이 떠 있으면 바로 보여 준다
     val listeners = java.util.concurrent.CopyOnWriteArrayList<(String, String) -> Unit>()
     fun emit(kind: String, text: String) {
-        if (kind == "step") stepCount++
+        if (kind == "step") { stepCount++; stepLog.add(text) }
         main.post { listeners.forEach { it(kind, text) } }
     }
 
@@ -301,7 +314,7 @@ class AgentService : AccessibilityService() {
     }
 
     fun status(s: String) {
-        Log.i(TAG, s)
+        Log.i(TAG, Plain.logHead(s))   // 끝 답이 「✅ …」 상태 문장으로도 온다 — 전문을 찍지 않는다
         lastStatus = s
         // 채팅 화면이 앞에 있으면 패널을 띄우지 않는다 — 앱이 상태 카드·진행 단계를 이미 보여 주고, 패널이 대화방 머리를 가렸다(2026-09-27).
         // 확인 창(ask)은 이 길을 거치지 않으므로 어디서든 뜬다
@@ -452,7 +465,7 @@ class AgentService : AccessibilityService() {
         slot.replyUntil = SystemClock.uptimeMillis() + REPLY_WAIT_MS
         Log.i(TAG, "choose 직접 답하기 열기 ${slot.id}")
         val ok = runCatching {
-            startActivity(Intent(this, QuickAskActivity::class.java)
+            startActivity(IntentGuard.sign(this, Intent(this, QuickAskActivity::class.java))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(QuickAskActivity.EXTRA_CHOOSE_REPLY, slot.id)
                 .putExtra(QuickAskActivity.EXTRA_CHOOSE_QUESTION, slot.question))
@@ -567,6 +580,33 @@ class AgentService : AccessibilityService() {
         return Yield.YIELDED
     }
 
+    // ---- 방 보기 기다림(사용자 2026-09-29): 실행 중에 사용자가 대화방을 열면(패널 탭·앱 직접) 화면 도구 직전에 기다린다 — 바로 물리면 방을 볼 틈이 몇 초뿐이었다
+    /** 사용자가 실행 중에 방을 열어 보는 중(MainActivity 가 실행 중 onResume 에서 켜고 onPause 에서 끈다) */
+    @Volatile var roomViewing = false
+    /** 에이전트가 방 때문에 지금 기다리는 중 — 앱 상태 줄이 「방을 닫으면 이어가요 · ▶」 */
+    @Volatile var roomWaiting = false
+        private set
+
+    /** 방의 ▶ — 기다림을 풀고 이어간다(에이전트가 방을 물린다) */
+    fun releaseRoomWait() { roomViewing = false }
+
+    /**
+     * 화면 도구 직전 — 사용자가 방을 보고 있으면 방을 나가거나 ▶ 를 누를 때까지(최대 2분) 기다린다. 작업 스레드.
+     * @return 기다렸나(trace 용)
+     */
+    fun waitWhileRoomViewed(cancelled: () -> Boolean): Long {
+        if (!roomViewing || !ourAppShown()) return 0L
+        val t0 = SystemClock.uptimeMillis()
+        roomWaiting = true
+        Log.i(TAG, "방 보기 — 화면 도구 기다림")
+        try {
+            while (roomViewing && !cancelled() && hitl == null && SystemClock.uptimeMillis() - t0 < ROOM_WAIT_MS && ourAppShown()) Thread.sleep(300)
+        } finally { roomWaiting = false; roomViewing = false }
+        val ms = SystemClock.uptimeMillis() - t0
+        Log.i(TAG, "방 보기 기다림 끝 ${ms}ms")
+        return ms
+    }
+
     /** 채팅 화면에서 시킨 일이 폰을 조작하기 시작했다 — 테두리 빛을 켠다(이미 켜졌으면 그대로) */
     private fun glowOnForTask() {
         main.post { if (running != null && !glowOn) { glowOn = true; glow?.start() } }
@@ -598,6 +638,9 @@ class AgentService : AccessibilityService() {
      * 지금 화면을 JPEG(base64)로 — look 도구용. 긴 변 1024px 로 줄인다(프록시 부하·지연↓, 개구리 퀘스트 실측).
      * 우리 상태 패널이 사진을 가리지 않게 잠깐 숨긴다. 보안 화면(FLAG_SECURE)은 검게 나오거나 실패한다.
      */
+    /** 마지막 스크린샷(look)의 (사진 폭, 높이, 화면→사진 배율) — tap_point 가 사진 좌표를 화면 좌표로 바꾼다 */
+    @Volatile var lastShot: Triple<Int, Int, Float>? = null
+
     fun screenshotJpegBase64(): String? {
         val latch = CountDownLatch(1)
         var out: String? = null
@@ -612,6 +655,8 @@ class AgentService : AccessibilityService() {
                         r.hardwareBuffer.close()
                         val scale = 1024f / maxOf(bmp.width, bmp.height)
                         val small = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
+                        // look 이 알려 준 사진 좌표를 화면 좌표로 바꾸는 데 쓴다(tap_point)
+                        lastShot = Triple(small.width, small.height, if (scale < 1f) scale else 1f)
                         val bos = java.io.ByteArrayOutputStream()
                         small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 60, bos)
                         out = android.util.Base64.encodeToString(bos.toByteArray(), android.util.Base64.NO_WRAP)

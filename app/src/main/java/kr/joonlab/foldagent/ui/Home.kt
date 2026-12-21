@@ -135,7 +135,7 @@ fun StatusCard(st: AppState, act: HomeActions) {
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             BreathingDot(C.accent)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(if (st.hitl == "paused") HITL_PAUSED_TEXT else Plain.of(st.lastStatus.ifBlank { "작업 중" }), color = C.text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(if (st.hitl == "paused") HITL_PAUSED_TEXT else if (st.roomWait) ROOM_WAIT_TEXT else Plain.of(st.lastStatus.ifBlank { "작업 중" }), color = C.text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val el = if (st.startedAt > 0) Fmt.dur(st.now - st.startedAt) else ""
                 Text(listOf("${st.stepCount}단계", el).filter { it.isNotEmpty() }.joinToString(" · "), color = C.dim, fontSize = 12.sp)
             }
@@ -446,6 +446,7 @@ private fun CompactHeader(st: AppState, act: HomeActions) {
                     !st.svcOn -> "접근성 서비스가 꺼져 있어요 — 눌러서 켜기"
                     st.confirming -> "확인을 기다려요 — 화면 위 패널에서 실행/취소"
                     st.busy && st.hitl == "paused" -> HITL_PAUSED_TEXT
+                    st.busy && st.roomWait -> ROOM_WAIT_TEXT
                     st.busy -> Plain.of(st.lastStatus.ifBlank { "작업 중" }) + el
                     else -> "준비됨 · ${Prefs.model(ctx)}"
                 }, color = C.text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))

@@ -1,0 +1,22 @@
+<!-- 안드로이드 res/drawable/ic_launcher_background.xml + ic_launcher_foreground.xml 을 손으로 옮긴 것.
+     적응형 아이콘 108 격자 중 보이는 가운데 72(18..90)를 iOS 아이콘 전체로 쓴다. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="18 18 72 72">
+  <defs>
+    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="54" cy="54" r="46">
+      <stop offset="0" stop-color="#F27D6B" stop-opacity="0.42"/>
+      <stop offset="0.55" stop-color="#F27D6B" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#F27D6B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ember" gradientUnits="userSpaceOnUse" x1="30" y1="24" x2="80" y2="84">
+      <stop offset="0" stop-color="#FFB38A"/>
+      <stop offset="1" stop-color="#E5484D"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="108" height="108" fill="#0B0E12"/>
+  <rect x="0" y="0" width="108" height="108" fill="url(#glow)"/>
+  <g transform="translate(54 54) scale(0.74) translate(-54 -54)">
+    <path d="M31,56 a23,23 0 0 0 46,0" fill="none" stroke="url(#ember)" stroke-width="6.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M42,56 a12,12 0 0 0 24,0" fill="none" stroke="url(#ember)" stroke-width="6.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M54,24 C55.6,36.5 58.5,39.4 71,41 C58.5,42.6 55.6,45.5 54,58 C52.4,45.5 49.5,42.6 37,41 C49.5,39.4 52.4,36.5 54,24 z" fill="url(#ember)"/>
+  </g>
+</svg>

@@ -280,7 +280,7 @@ private fun LiveRow(st: AppState, onStop: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (st.confirming) Box(Modifier.size(8.dp).background(C.glowWait, androidx.compose.foundation.shape.CircleShape)) else BreathingDot(C.accent)
         Column(Modifier.weight(1f)) {
-            Text(if (st.confirming) "확인을 기다려요 — 화면 위 패널에서 실행/취소" else if (st.hitl == "paused") HITL_PAUSED_TEXT else Plain.of(st.lastStatus.ifBlank { "작업 중" }),
+            Text(if (st.confirming) "확인을 기다려요 — 화면 위 패널에서 실행/취소" else if (st.hitl == "paused") HITL_PAUSED_TEXT else if (st.roomWait) ROOM_WAIT_TEXT else Plain.of(st.lastStatus.ifBlank { "작업 중" }),
                 color = C.text, fontSize = 13.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text("${st.stepCount}단계" + if (st.startedAt > 0) " · ${Fmt.dur(st.now - st.startedAt)}" else "", color = C.dim, fontSize = 11.5.sp)
         }

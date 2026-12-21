@@ -14,10 +14,35 @@ object Prefs {
     val DEFAULT_REPLAN_MODEL: String = BuildConfig.REPLAN_MODEL
     /** 홈 서버 폰 라우트 기본 주소 — docs/server-contract/CONTRACT.md. 비어 있으면 비서·스킬·위임 도구는 「설정 없음」 */
     val DEFAULT_ASSISTANT_BASE: String = BuildConfig.ASSISTANT_BASE
-    /** 직접 도구(web_search·read_url·image_gen)가 LLM 주소의 /v1/responses 에 쓰는 모델 */
+    /** 직접 도구(web_search·read_url·image_gen)가 /v1/responses 에 쓰는 모델.
+     *  2026-11-04: gpt-5.5 가 은퇴해 기본값을 gpt-6.1-sol 로 바꿨다. 은퇴 모델로 저장된 설정은 아래 oaiToolModel 이 새 기본값으로 돌린다 */
     val DEFAULT_OAI_TOOL_MODEL: String = BuildConfig.OAI_TOOL_MODEL
+    /** 직접 도구 주소. 비우면 대화 모델 주소(base)를 그대로 쓴다.
+     *  OpenAI 호환 프록시 중에는 빌트인 툴(web_search·image_generation)을 지우고 넘기는 것이 있다 — 그때는 빌트인 툴을 살려 두는 주소를 따로 준다 */
+    val DEFAULT_OAI_TOOL_BASE: String = BuildConfig.OAI_TOOL_BASE
 
     private fun sp(c: Context) = c.getSharedPreferences("agent", Context.MODE_PRIVATE)
+
+    // ---- 비밀 설정(LLM API 키·홈 서버 토큰) — SecretStore 로 Keystore 암호문만 저장한다
+    private const val K_API_KEY = "key"
+    private const val K_ASSISTANT_TOKEN = "assistantToken"
+    @Volatile private var secrets: SecretStore? = null
+    private fun secrets(c: Context): SecretStore = secrets ?: synchronized(this) {
+        secrets ?: run {
+            val p = sp(c.applicationContext)
+            val kv = object : SecretStore.KV {
+                override fun get(name: String) = p.getString(name, null)
+                override fun put(name: String, value: String) { p.edit().putString(name, value).commit() }
+                override fun remove(name: String) { p.edit().remove(name).commit() }
+            }
+            SecretStore(kv, KeystoreBox()).also { secrets = it }
+        }
+    }
+    /** 예전 버전이 평문으로 둔 키·토큰을 암호문으로 옮긴다. 앱을 열 때 한 번 부른다(읽을 때도 옮긴다) */
+    fun migrateSecrets(c: Context) {
+        val s = secrets(c)
+        listOf(K_API_KEY, K_ASSISTANT_TOKEN).forEach { s.migrate(it) }
+    }
 
     fun base(c: Context) = sp(c).getString("base", DEFAULT_BASE)!!
     fun model(c: Context): String {
@@ -35,9 +60,16 @@ object Prefs {
     fun setReplanModel(c: Context, v: String) = sp(c).edit().putString("replanModel", v.trim()).apply()
     fun replanFallback(c: Context) = sp(c).getString("replanFallback", BuildConfig.REPLAN_FALLBACK_MODEL)!!.ifBlank { BuildConfig.REPLAN_FALLBACK_MODEL }
     /** 직접 도구 모델(web_search·read_url·image_gen). 대화 모델(model)과 따로 둔다 — 호스티드 도구(web_search·image_generation)를 받는 모델이어야 해서 */
-    fun oaiToolModel(c: Context) = sp(c).getString("oaiToolModel", DEFAULT_OAI_TOOL_MODEL)!!.ifBlank { DEFAULT_OAI_TOOL_MODEL }
+    fun oaiToolModel(c: Context): String {
+        val v = sp(c).getString("oaiToolModel", DEFAULT_OAI_TOOL_MODEL)!!.ifBlank { DEFAULT_OAI_TOOL_MODEL }
+        return if (v in RETIRED_TOOL_MODELS) DEFAULT_OAI_TOOL_MODEL else v   // 은퇴 모델로 저장돼 있으면 새 기본값
+    }
+    private val RETIRED_TOOL_MODELS = setOf("gpt-5.5", "gpt-5.4", "gpt-5.4-mini")
+    /** 직접 도구 주소 — 대화 모델 주소(base)와 따로. 빌트인 툴을 지우지 않는 중계여야 한다 */
+    fun oaiToolBase(c: Context): String =
+        sp(c).getString("oaiToolBase", DEFAULT_OAI_TOOL_BASE)!!.ifBlank { DEFAULT_OAI_TOOL_BASE }.ifBlank { base(c) }
     fun setOaiToolModel(c: Context, v: String) = sp(c).edit().putString("oaiToolModel", v.trim()).apply()
-    fun apiKey(c: Context) = sp(c).getString("key", "")!!
+    fun apiKey(c: Context): String = secrets(c).get(K_API_KEY)
     /** 앱을 열면 바로 듣기 — 기본 끔(사용자 2026-09-28). 설정 「열자마자 듣기」로 켤 수 있다 */
     fun autoListen(c: Context) = sp(c).getBoolean("autoListen", false)
     /** 답변·확인 안내를 음성(TTS)으로 읽을지 */
@@ -124,16 +156,23 @@ object Prefs {
         return !fixed.isNullOrBlank() && host == fixed
     }
 
-    fun assistantToken(c: Context) = sp(c).getString("assistantToken", "")!!
-    fun setAssistantToken(c: Context, v: String) = sp(c).edit().putString("assistantToken", v.trim()).apply()
+    fun assistantToken(c: Context): String = secrets(c).get(K_ASSISTANT_TOKEN)
+    /** 암호화에 실패하면 저장하지 않고 false */
+    fun setAssistantToken(c: Context, v: String): Boolean = secrets(c).set(K_ASSISTANT_TOKEN, v)
 
-    fun save(c: Context, base: String, model: String, key: String, autoListen: Boolean, speak: Boolean) {
+    /** 듣기·읽기 켜고 끄기만 저장한다. 키는 건드리지 않는다(복호화가 잠깐 실패해 빈 값이 와도 암호문을 지우지 않게) */
+    fun setSpeech(c: Context, autoListen: Boolean, speak: Boolean) {
+        sp(c).edit().putBoolean("autoListen", autoListen).putBoolean("speak", speak).apply()
+    }
+
+    /** 키 암호화에 실패하면 키만 저장하지 않고 false(나머지 설정은 저장한다) */
+    fun save(c: Context, base: String, model: String, key: String, autoListen: Boolean, speak: Boolean): Boolean {
         sp(c).edit()
             .putString("base", base.trim().trimEnd('/').ifEmpty { DEFAULT_BASE })
             .putString("model", model.trim().ifEmpty { DEFAULT_MODEL })
-            .putString("key", key.trim())
             .putBoolean("autoListen", autoListen)
             .putBoolean("speak", speak)
             .apply()
+        return secrets(c).set(K_API_KEY, key)
     }
 }

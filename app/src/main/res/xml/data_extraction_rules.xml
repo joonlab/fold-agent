@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ 백업·기기 이전 규칙. LLM API 키·홈 서버 토큰(agent.xml)과 인텐트 표(intent_guard.xml)는 백업·이전하지 않는다.
+     새 폰에서는 키를 다시 넣는다. 대화 기록 등 나머지는 그대로 백업된다 -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="agent.xml" />
+        <exclude domain="sharedpref" path="intent_guard.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="agent.xml" />
+        <exclude domain="sharedpref" path="intent_guard.xml" />
+    </device-transfer>
+</data-extraction-rules>

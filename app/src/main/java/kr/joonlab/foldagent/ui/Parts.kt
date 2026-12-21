@@ -108,11 +108,13 @@ fun TextBtn(label: String, color: Color = C.text, border: Color = C.border, fill
 @Composable
 fun HandBtn(st: AppState, size: Dp = 40.dp) {
     if (!st.busy || st.confirming || st.hitl == "pending") return
-    val paused = st.hitl == "paused"
+    // 방을 보는 동안 에이전트가 기다린다 — ▶ 는 「지금 이어가기」(방을 물리고 계속)
+    val paused = st.hitl == "paused" || st.roomWait
     Box(Modifier.size(size).background(if (paused) C.accent else C.panel, CircleShape).border(1.5.dp, if (paused) C.accent else C.border, CircleShape)
         .clickable(onClickLabel = if (paused) "이어서" else "내가 할게") {
             val svc = kr.joonlab.foldagent.AgentService.instance ?: return@clickable
-            if (paused) svc.resumeTask()
+            if (st.roomWait) svc.releaseRoomWait()
+            else if (paused) svc.resumeTask()
             // 넘겨받으면 채팅 화면을 물린다 — 사용자가 조작할 화면은 에이전트가 보던 앱이다
             else if (svc.pauseTask()) kr.joonlab.foldagent.MainActivity.current?.moveTaskToBack(true)
         }, contentAlignment = Alignment.Center) {
@@ -122,6 +124,9 @@ fun HandBtn(st: AppState, size: Dp = 40.dp) {
 
 /** 사용자 차례일 때 상태 줄 문장 */
 const val HITL_PAUSED_TEXT = "⏸ 내 차례 — 조작하거나 말한 뒤 ▶ 이어서"
+
+/** 방을 보는 동안 에이전트가 기다릴 때 상태 줄 문장 */
+const val ROOM_WAIT_TEXT = "💬 방을 보는 동안 기다려요 — 방을 나가거나 ▶ 로 이어가요"
 
 /** 원형 정지(■) — 진행 중 카드·상태 카드·대화방 진행 턴이 같은 cancelTask() 를 부른다(§0 불변식 2) */
 @Composable

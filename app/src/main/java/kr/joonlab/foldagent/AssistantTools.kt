@@ -38,7 +38,7 @@ object AssistantTools {
 
     val TOOLS: List<JSONObject> = listOf(
         fn("agenda", "사용자의 일정(홈 서버에 연결된 캘린더)을 조회한다. 일정 질문은 반드시 이것으로 — 기억으로 지어내거나 캘린더 앱을 열지 않는다. " +
-            "결과 줄마다 id=·cal= 이 있어 event_delete 에 그대로 쓴다. 「이번 주」처럼 여러 날이면 from·to 로 한 번에 조회한다", JSONObject()
+            "결과 줄마다 id=·cal= 이 있어 event_update·event_delete 에 그대로 쓴다. 「이번 주」처럼 여러 날이면 from·to 로 한 번에 조회한다", JSONObject()
             .put("from", p("string", "시작일 YYYY-MM-DD(한국 날짜, 생략하면 오늘)"))
             .put("to", p("string", "끝일 YYYY-MM-DD(그날 포함, 생략하면 from 과 같은 날 · 최대 62일)"))
             .put("query", p("string", "제목에 이 글이 든 일정만(선택)"))),
@@ -68,12 +68,28 @@ object AssistantTools {
         fn("event_delete", "일정을 지운다. event_id·calendar_id 는 agenda 결과 줄의 id=·cal= 값 그대로(먼저 agenda 로 찾는다). 실행 전 사용자 확인 창이 뜬다", JSONObject()
             .put("event_id", p("string", "agenda 결과의 id"))
             .put("calendar_id", p("string", "agenda 결과의 cal")), listOf("event_id", "calendar_id")),
+        fn("event_update", "기존 일정을 고친다(제목·시각·장소·메모·링크). 고칠 땐 이것 — 지우고 다시 만들지 않는다. event_id·calendar_id 는 agenda 결과 줄의 id=·cal= 그대로" +
+            "(먼저 agenda 로 찾는다). 바꿀 칸만 넣는다. 실행 전 사용자 확인 창이 바뀌는 칸을 보여 준다", JSONObject()
+            .put("event_id", p("string", "agenda 결과의 id"))
+            .put("calendar_id", p("string", "agenda 결과의 cal"))
+            .put("title", p("string", "새 제목(바꿀 때만)"))
+            .put("start", p("string", "새 시작(바꿀 때만) — event_create 와 같은 형식"))
+            .put("end", p("string", "새 끝(바꿀 때만) — 시작을 바꾸면 끝도 함께"))
+            .put("all_day", p("boolean", "종일로 바꿀 때 true"))
+            .put("location", p("string", "장소(바꿀 때만)"))
+            .put("url", p("string", "링크 http(s) 주소(바꿀 때만 — 지도·회의 링크 등)"))
+            .put("note", p("string", "메모 — 통째로 바뀐다. 덧붙이려면 기존 메모 + 새 글을 모두 넣는다")), listOf("event_id", "calendar_id")),
         fn("mail_send", "새 메일을 보낸다. 발신 주소는 홈 비서 서버에 설정된 주소이고 받는 사람의 답장은 사용자 메일함으로 온다. 본문은 네가 평문으로 직접 쓴다. " +
             "보내기 전 확인 창이 받는 사람·제목·본문을 사용자에게 보여 주므로 따로 초안 확인을 받지 않는다(받는 사람·내용이 애매할 때만 되묻는다)", JSONObject()
             .put("to", p("string", "받는 사람 주소 1~5개(콤마)"))
             .put("subject", p("string", "제목(200자 이내)"))
             .put("body", p("string", "본문(평문)"))
-            .put("cc", p("string", "참조 주소(콤마, 선택 · to 와 합쳐 5개까지)")), listOf("to", "subject", "body")),
+            .put("cc", p("string", "참조 주소(콤마, 선택 · to 와 합쳐 5개까지)"))
+            .put("attachments", JSONObject().put("type", "array").put("description",
+                "글 파일 첨부(선택, 3개·합계 300KB) — 「문서로 정리해 보내 줘」면 문서 전체는 여기(.md), 본문엔 짧은 요약. 이름은 .md·.txt·.csv")
+                .put("items", JSONObject().put("type", "object")
+                    .put("properties", JSONObject().put("name", p("string", "파일 이름 예: 조사_20260930.md")).put("content", p("string", "파일 내용 전체")))
+                    .put("required", JSONArray(listOf("name", "content"))))), listOf("to", "subject", "body")),
         fn("mail_reply", "받은 메일에 답장한다(원문 스레드로 이어진다 · 받는 사람과 제목은 원문에서 서버가 정한다 · 발신은 홈 비서 주소). 본문은 네가 평문으로 쓴다. " +
             "보내기 전 확인 창이 원문 보낸 사람·제목·답장 본문을 보여 준다", JSONObject()
             .put("id", p("string", "mail_list·mail_read 의 메일 id"))
@@ -84,13 +100,23 @@ object AssistantTools {
     /** 조회만 하는 도구 — 게이트 없음 */
     val READ_ONLY: Set<String> = setOf("agenda", "briefing", "mail_list", "mail_read", "memory_search", "memory_get")
     /** 쓰기 도구 — 도구 종류만으로 무조건 확인 게이트(계약 §0-1). 모델이 건너뛸 인자는 없다 */
-    val GATED: Set<String> = setOf("memory_add", "event_create", "event_delete", "mail_send", "mail_reply")
+    val GATED: Set<String> = setOf("memory_add", "event_create", "event_update", "event_delete", "mail_send", "mail_reply")
+
+    /**
+     * 받는 사람 없이 「내 메일로 보내 줘」라고 했을 때의 규칙. 본인 주소는 빌드 설정(foldagent.mailSelf)으로 넣는다 —
+     * 비어 있으면 주소를 되묻게 한다(공개본은 주소를 코드에 두지 않는다).
+     */
+    private val SELF_MAIL_RULE: String = BuildConfig.MAIL_SELF.trim().let { me ->
+        if (me.isNotEmpty()) "받는 사람을 말하지 않은 「메일로 보내 줘」「내 메일로」는 사용자 본인 주소 $me 으로 보낸다 — 주소를 되묻거나 기억에서 찾지 않는다."
+        else "받는 사람을 말하지 않은 「메일로 보내 줘」「내 메일로」는 본인 주소가 설정돼 있지 않으니 finish 로 받을 주소를 한 번 묻는다 — 주소를 지어내지 않는다."
+    }
 
     /** BASE_PROMPT 뒤에 붙는 한 단락(Agent.systemPrompt) */
     val PROMPT: String = """
         ## 홈 비서 도구(홈맥 연결 — 폰 화면을 쓰지 않는다)
         - 사용자의 일정·메일·기억·브리핑 같은 개인 정보는 반드시 agenda · mail_list · mail_read · memory_search · memory_get · briefing 으로 조회한다. 기억이나 이전 대화로 지어내지 않고, 캘린더·Gmail 앱 화면을 열어 찾지 않는다(질문형이어도 도구로 조회한 뒤 finish 로 답한다).
-        - 일정 만들기·지우기는 event_create · event_delete, 메일 보내기·답장은 mail_send · mail_reply 로 한다. 시각은 한국 시간(+09:00)으로 쓴다. 「내일」「이번 주」는 오늘 날짜 기준으로 계산한다. 지울 일정은 먼저 agenda 로 찾아 그 줄의 id=·cal= 을 쓴다.
+        - 일정 만들기·고치기·지우기는 event_create · event_update · event_delete, 메일 보내기·답장은 mail_send · mail_reply 로 한다. 시각은 한국 시간(+09:00)으로 쓴다. 「내일」「이번 주」는 오늘 날짜 기준으로 계산한다. 고치거나 지울 일정은 먼저 agenda 로 찾아 그 줄의 id=·cal= 을 쓴다. 일정의 제목·시각·장소·메모·링크를 바꿀 땐 event_update 하나로 — 지우고 다시 만들지 않는다.
+        - $SELF_MAIL_RULE
         - 메일 본문은 네가 쓴다. 보내기 전 확인 창이 초안을 보여 주므로 finish 로 초안 확인을 따로 받지 않는다 — 받는 사람·내용이 애매할 때만 되묻는다. 발신은 홈 비서 서버에 설정된 주소이고, 답장은 mail_list·mail_read 의 id 로 원문 스레드에 이어진다.
         - memory_add 는 사용자가 「기억해 둬」처럼 명시적으로 요청했을 때만 쓴다. 대화에서 스스로 기억을 쌓지 않는다.
         - 쓰기 도구가 「사용자가 거부함」「시험 제한」을 돌려주면 같은 대상으로 다시 부르지 말고 finish 로 알린다. 결과 줄의 id= 같은 내부 값은 사용자에게 읽어 주지 않는다.
@@ -104,6 +130,25 @@ object AssistantTools {
     fun nowLine(): String {
         val n = LocalDateTime.now(KST)
         return "지금: ${n.year}-%02d-%02d(${KDAYS[n.dayOfWeek]}) %02d:%02d (한국 시간)".format(n.monthValue, n.dayOfMonth, n.hour, n.minute)
+    }
+
+    /** mail_send 첨부 — md·txt·csv, 3개·합계 300KB(서버와 같은 규칙). 틀리면 IllegalArgumentException(모델에게 고쳐 부르라고) */
+    private fun attachmentsOf(args: JSONObject): JSONArray {
+        val raw = args.optJSONArray("attachments") ?: return JSONArray()
+        require(raw.length() <= 3) { "첨부는 3개까지" }
+        var total = 0
+        val out = JSONArray()
+        for (i in 0 until raw.length()) {
+            val o = raw.optJSONObject(i) ?: throw IllegalArgumentException("첨부 ${i + 1} 은 {name, content}")
+            val name = o.optString("name").trim(); val content = o.optString("content")
+            require(name.isNotEmpty() && name.length <= 80 && Regex("\\.(md|txt|csv)$", RegexOption.IGNORE_CASE).containsMatchIn(name) &&
+                !Regex("[\\\\/:*?\"<>|]").containsMatchIn(name)) { "첨부 ${i + 1} 이름은 .md·.txt·.csv, 80자 이내, 경로 문자 없이" }
+            require(content.isNotBlank()) { "첨부 ${i + 1} 내용이 비었다" }
+            total += content.toByteArray().size
+            require(total <= 300_000) { "첨부 합계 300KB 초과" }
+            out.put(JSONObject().put("name", name).put("content", content))
+        }
+        return out
     }
 
     /** Android org.json 의 optString 은 null 값에 "null" 을 돌려준다 → 빈 글로 읽는다 */
@@ -309,6 +354,31 @@ object AssistantTools {
                 if (s("note").isNotEmpty()) o.put("note", s("note"))
                 "event_create" to o
             }
+            "event_update" -> {
+                need("event_id", "calendar_id")
+                val o = JSONObject().put("event_id", s("event_id")).put("calendar_id", s("calendar_id"))
+                val allDay = bool(args, "all_day") || parseDate(s("start")) != null
+                if (s("start").isNotEmpty() || s("end").isNotEmpty()) {
+                    if (allDay) {
+                        val a = s("start").takeIf { it.isNotEmpty() }?.let { requireNotNull(parseDate(it) ?: parseTime(it)?.toLocalDate()) { "start 날짜를 읽지 못함: 「${it.take(40)}」" } }
+                        val b = s("end").takeIf { it.isNotEmpty() }?.let { requireNotNull(parseDate(it) ?: parseTime(it)?.toLocalDate()) { "end 날짜를 읽지 못함: 「${it.take(40)}」" } }
+                        if (a != null && b != null) require(!b.isBefore(a)) { "끝 날짜가 시작보다 앞이다" }
+                        a?.let { o.put("start", it.toString()) }; b?.let { o.put("end", it.toString()) }
+                        o.put("all_day", true)
+                    } else {
+                        val st = s("start").takeIf { it.isNotEmpty() }?.let { normTime(it, "start") }
+                        val et = s("end").takeIf { it.isNotEmpty() }?.let { normTime(it, "end") }
+                        if (st != null && et != null) require(parseTime(et)!!.isAfter(parseTime(st)!!)) { "끝 시각이 시작보다 앞이거나 같다" }
+                        st?.let { o.put("start", it) }; et?.let { o.put("end", it) }
+                    }
+                }
+                if (s("title").isNotEmpty()) { require(s("title").length <= 200) { "title 은 200자 이내" }; o.put("title", s("title")) }
+                if (s("location").isNotEmpty()) o.put("location", s("location"))
+                if (s("note").isNotEmpty()) o.put("note", s("note"))
+                if (s("url").isNotEmpty()) { require(Regex("^https?://\\S+$").matches(s("url"))) { "url 은 http(s) 주소" }; o.put("url", s("url")) }
+                require(o.length() > 2) { "바꿀 칸(title·start·end·location·note·url)이 하나도 없다" }
+                "event_update" to o
+            }
             "event_delete" -> { need("event_id", "calendar_id"); "event_delete" to JSONObject().put("event_id", s("event_id")).put("calendar_id", s("calendar_id")) }
             "mail_send" -> {
                 need("to", "subject", "body")
@@ -318,8 +388,10 @@ object AssistantTools {
                 require(to.size + cc.size <= 5) { "받는 사람·참조 합쳐 5개까지(지금 ${to.size + cc.size}개)" }
                 require(s("subject").length <= 200) { "제목은 200자 이내" }
                 require(s("body").length <= 20_000) { "본문은 20,000자 이내" }
+                val atts = attachmentsOf(args)
                 "mail_send" to JSONObject().put("to", to.joinToString(",")).put("subject", s("subject")).put("body", s("body"))
                     .also { if (cc.isNotEmpty()) it.put("cc", cc.joinToString(",")) }
+                    .also { if (atts.length() > 0) it.put("attachments", atts) }
             }
             "mail_reply" -> {
                 need("id", "body")
@@ -351,6 +423,13 @@ object AssistantTools {
                     append("제목: ${s("subject")}\n")
                     append("보내는 주소: 홈 비서(${BuildConfig.MAIL_FROM_LABEL.ifBlank { "서버 설정 주소" }})\n\n")
                     append(preview(s("body"), 300))
+                    // 첨부는 이름·크기·앞 줄 — 무엇이 나가는지 보이게(내용 전체는 창에 다 안 들어간다)
+                    val atts = runCatching { attachmentsOf(args) }.getOrNull() ?: JSONArray()
+                    for (k in 0 until atts.length()) atts.optJSONObject(k)?.let { a ->
+                        val c = a.optString("content")
+                        append("\n\n📎 ${a.optString("name")} (${"%.1f".format(c.toByteArray().size / 1024.0)}KB · ${c.lines().size}줄)\n")
+                        append(preview(c.lines().filter { it.isNotBlank() }.take(4).joinToString("\n"), 160))
+                    }
                 }
             }
             "mail_reply" -> {
@@ -386,6 +465,29 @@ object AssistantTools {
                     if (s("note").isNotEmpty()) append("메모: ${preview(s("note"), 200)}\n")
                 }.trimEnd()
             }
+            "event_update" -> buildString {
+                append("✏️ 일정을 고칠까요?\n\n")
+                val title = str(ctx, "summary", "title")
+                val ctxAllDay = bool(ctx, "allDay") || bool(ctx, "all_day")
+                if (ctx != null && title.isNotEmpty()) {
+                    append("일정: $title\n")
+                    append("시각: ${span(str(ctx, "start"), str(ctx, "end"), ctxAllDay, human = true)}\n")
+                    str(ctx, "calendar").takeIf { it.isNotEmpty() }?.let { append("캘린더: $it\n") }
+                } else append("⚠️ 이번 대화에서 조회하지 않은 일정이라 제목·시각을 모릅니다.\n")
+                append("\n바뀌는 것:\n")
+                if (s("title").isNotEmpty()) append("· 제목: ${title.ifEmpty { "?" }} → ${s("title")}\n")
+                if (s("start").isNotEmpty() || s("end").isNotEmpty()) {
+                    val ns = s("start").ifEmpty { str(ctx, "start") }; val ne = s("end").ifEmpty { str(ctx, "end") }
+                    append("· 시각: → ${span(ns, ne, bool(args, "all_day") || ctxAllDay, human = true)}\n")
+                }
+                // agenda 는 장소·링크를 주지 않는다 — 모르는 전 값을 「없음」이라 하지 않는다
+                if (s("location").isNotEmpty()) append("· 장소: → ${s("location")}\n")
+                if (s("url").isNotEmpty()) append("· 링크: → ${s("url")}\n")
+                if (s("note").isNotEmpty()) {
+                    str(ctx, "note").takeIf { it.isNotEmpty() }?.let { append("· 지금 메모: ${preview(it, 120)}\n") }
+                    append("· 새 메모(통째로 바뀜): ${preview(s("note"), 200)}\n")
+                }
+            }.trimEnd()
             "event_delete" -> buildString {
                 append("🗑️ 일정을 지울까요?\n\n")
                 val title = str(ctx, "summary", "title")
@@ -418,7 +520,8 @@ object AssistantTools {
         fun s(k: String) = str(args, k)
         fun norm(t: String) = t.replace(Regex("\\s+"), " ").trim().lowercase()
         val target = when (name) {
-            "mail_send" -> addrs(s("to")).map { it.lowercase() }.sorted().joinToString(",") + "|" + norm(s("subject"))
+            "mail_send" -> addrs(s("to")).map { it.lowercase() }.sorted().joinToString(",") + "|" + norm(s("subject")) +
+                (args.optJSONArray("attachments")?.let { a -> "|" + (0 until a.length()).joinToString(",") { a.optJSONObject(it)?.optString("name").orEmpty() } } ?: "")
             "mail_reply" -> s("id")
             "event_create" -> {
                 val st = s("start")
@@ -426,6 +529,8 @@ object AssistantTools {
                 norm(s("title")) + "|" + key
             }
             "event_delete" -> s("event_id")
+            // 같은 일정에 같은 변경을 다시 부르면 같은 키(거부 기억·confirmId 멱등)
+            "event_update" -> s("event_id") + "|" + listOf("title", "start", "end", "location", "url", "note").joinToString("|") { norm(s(it)) }
             "memory_add" -> norm(s("title"))
             else -> args.toString()
         }
@@ -458,6 +563,11 @@ object AssistantTools {
                 if (data.has("threaded") && !bool(data, "threaded")) " ⚠️ 원문 Message-ID 가 없어 스레드로 이어지지 않은 새 메일로 갔다" else ""
             "event_create" -> "✅ 일정 만듦 — 「${str(req, "title")}」 ${span(str(req, "start"), str(req, "end"), isAllDay(req), human = false)}" +
                 " (id=${str(data, "id").ifEmpty { "?" }} cal=${str(data, "calendarId", "calendar_id").ifEmpty { "?" }})"
+            "event_update" -> "✅ 일정 고침 — 바꾼 칸: " +
+                listOf("title" to "제목", "start" to "시작", "end" to "끝", "location" to "장소", "url" to "링크", "note" to "메모")
+                    .filter { str(req, it.first).isNotEmpty() }.joinToString(", ") { it.second } +
+                (if (str(req, "title").isNotEmpty()) " · 새 제목 「${str(req, "title")}」" else "") +
+                " (id=${str(req, "event_id")} cal=${str(req, "calendar_id")})"
             "event_delete" ->
                 if (data.has("deleted") && !bool(data, "deleted")) "실패: 서버가 삭제되지 않았다고 답함 (id=${str(req, "event_id")})"
                 else "✅ 일정 삭제 — id=${str(req, "event_id")}"
@@ -600,6 +710,7 @@ object AssistantTools {
             "memory_add" -> "memory_add 「${s("title").take(30)}」"
             "event_create" -> "event_create 「${s("title").take(30)}」 ${span(s("start"), s("end"), isAllDay(args), human = false).take(40)}"
             "event_delete" -> "event_delete ${s("event_id").take(24)}"
+            "event_update" -> "event_update ${s("event_id").take(12)} " + listOf("title", "start", "end", "location", "url", "note").filter { s(it).isNotEmpty() }.joinToString(",")
             "mail_send" -> {
                 val to = addrs(s("to"))
                 val first = to.firstOrNull()?.let { a -> if ('@' in a) a.substringBefore('@') + "@…" else a.take(20) } ?: "?"
@@ -624,6 +735,7 @@ object AssistantTools {
         "memory_add" -> "🧠 기억에 추가하는 중…"
         "event_create" -> "📅 일정 만드는 중…"
         "event_delete" -> "📅 일정 지우는 중…"
+        "event_update" -> "📅 일정 고치는 중…"
         "mail_send" -> "✉️ 메일 보내는 중…"
         "mail_reply" -> "✉️ 답장 보내는 중…"
         else -> "⏳ 홈 비서 호출 중…"

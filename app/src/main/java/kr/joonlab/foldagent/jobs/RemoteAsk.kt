@@ -9,6 +9,7 @@ import android.content.Intent
 import android.util.Log
 import kr.joonlab.foldagent.AgentService
 import kr.joonlab.foldagent.AssistantClient
+import kr.joonlab.foldagent.IntentGuard
 import kr.joonlab.foldagent.MainActivity
 import kr.joonlab.foldagent.Prefs
 import kr.joonlab.foldagent.R
@@ -205,7 +206,7 @@ object RemoteAsk {
     private fun postNotif(ctx: Context, j: JobInfo, a: Ask) {
         runCatching {
             ensureChannel(ctx)
-            val open = Intent(ctx, MainActivity::class.java).putExtra(JobNotify.EXTRA_ROOM, j.sessionId).putExtra(EXTRA_ASK_JOB, a.jobId)
+            val open = IntentGuard.sign(ctx, Intent(ctx, MainActivity::class.java).putExtra(JobNotify.EXTRA_ROOM, j.sessionId).putExtra(EXTRA_ASK_JOB, a.jobId))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val pi = PendingIntent.getActivity(ctx, notifId(a), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val body = "${a.tool}: ${a.text.replace(Regex("\\s+"), " ").trim().take(60)}"

@@ -91,9 +91,9 @@ fun SettingsPane(st: AppState, showBack: Boolean, modifier: Modifier = Modifier)
     var aTokenSaved by remember { mutableStateOf(tokenTail(Prefs.assistantToken(ctx))) }
     var aHealth by remember { mutableStateOf<Pair<Boolean, String>?>(null) }   // (ok, 문구)
     var aChecking by remember { mutableStateOf(false) }
-    // 켜고 끄기는 누르는 즉시 저장 — 모델 칸은 편집 중일 수 있으니 저장된 값으로(Prefs.save 가 다섯 값을 한꺼번에 쓴다)
+    // 켜고 끄기는 누르는 즉시 저장. 모델·키 칸은 편집 중일 수 있고, 키를 다시 쓰면 복호화 실패 때 암호문이 지워지므로 두 값만 쓴다
     fun saveSpeech(a: Boolean, s: Boolean) {
-        Prefs.save(ctx, Prefs.base(ctx), Prefs.model(ctx), Prefs.apiKey(ctx), a, s)
+        Prefs.setSpeech(ctx, a, s)
         if (!s) AgentService.instance?.stopSpeaking()
     }
 
@@ -185,9 +185,9 @@ fun SettingsPane(st: AppState, showBack: Boolean, modifier: Modifier = Modifier)
             Field("API 키(프록시는 비워 둠)", key) { key = it }
             Spacer(Modifier.height(8.dp))
             TextBtn("모델 설정 저장", color = C.onAccent, fill = C.accent, border = C.accent) {
-                Prefs.save(ctx, base, model, key, autoListen, speak)
+                val keyOk = Prefs.save(ctx, base, model, key, autoListen, speak)
                 base = Prefs.base(ctx); model = Prefs.model(ctx)
-                st.toast("저장했어요")
+                st.toast(if (keyOk) "저장했어요" else "키를 암호화하지 못해 키는 저장하지 않았어요")
             }
 
             SectionHead("홈 비서")
@@ -201,11 +201,11 @@ fun SettingsPane(st: AppState, showBack: Boolean, modifier: Modifier = Modifier)
                     // https 만 — 토큰이 평문으로 나가지 않게(리뷰 safety#4). 빈 칸은 기본 주소로 돌아간다
                     if (aBase.isNotBlank() && !Prefs.assistantBaseOk(aBase)) { st.toast("주소는 https:// 로 시작해야 해요"); return@TextBtn }
                     Prefs.setAssistantBase(ctx, aBase)
-                    if (aTokenInput.isNotBlank()) Prefs.setAssistantToken(ctx, aTokenInput)
+                    val tokOk = aTokenInput.isBlank() || Prefs.setAssistantToken(ctx, aTokenInput)
                     aTokenInput = ""
                     aBase = Prefs.assistantBase(ctx); aTokenSaved = tokenTail(Prefs.assistantToken(ctx))
                     aHealth = null
-                    st.toast("저장했어요")
+                    st.toast(if (tokOk) "저장했어요" else "토큰을 암호화하지 못해 토큰은 저장하지 않았어요")
                 }
                 TextBtn(if (aChecking) "확인 중…" else "연결 확인") {
                     if (aChecking) return@TextBtn
